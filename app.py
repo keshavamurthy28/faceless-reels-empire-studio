@@ -57,7 +57,7 @@ st.markdown(
       .stButton > button {
         border-radius: 10px;
         font-weight: 600;
-        min-height: 42px;
+        min-height: 40px;
       }
     </style>
     """,
@@ -306,6 +306,7 @@ for k, v in [
     ("scenes", copy.deepcopy(DEFAULT_SCENES)),
     ("scene_images", []),
     ("scene_videos", []),
+    ("scene_durations", []),
     ("scene_audios", []),
     ("bgm_path", ""),
     ("bgm_volume", 0.16),
@@ -320,6 +321,22 @@ for k, v in [
 ]:
     if k not in st.session_state:
         st.session_state[k] = v
+
+
+def _sync_media_lists(target_len: int, default_dur: float = 4.5):
+    while len(st.session_state.scene_images) < target_len:
+        st.session_state.scene_images.append("")
+    while len(st.session_state.scene_videos) < target_len:
+        st.session_state.scene_videos.append("")
+    while len(st.session_state.scene_durations) < target_len:
+        st.session_state.scene_durations.append(float(default_dur))
+    while len(st.session_state.scene_audios) < target_len:
+        st.session_state.scene_audios.append("")
+
+    st.session_state.scene_images = st.session_state.scene_images[:target_len]
+    st.session_state.scene_videos = st.session_state.scene_videos[:target_len]
+    st.session_state.scene_durations = st.session_state.scene_durations[:target_len]
+    st.session_state.scene_audios = st.session_state.scene_audios[:target_len]
 
 
 def run_async(coro):
@@ -550,6 +567,61 @@ def build_animated_scene_clip(
         clip.close()
 
 
+def _render_single_scene(
+    idx: int,
+    sc: dict,
+    duration: float,
+    target_w: int,
+    target_h: int,
+    style_suffix: str,
+    gemini_key: str,
+    hf_token: str,
+    cf_acc: str,
+    cf_tok: str,
+    fal_key: str,
+    poll_key: str,
+    regen_image: bool = True,
+    seed_offset: int = 0,
+):
+    os.makedirs("reels_keyframes", exist_ok=True)
+    os.makedirs("reels_clips", exist_ok=True)
+    _sync_media_lists(len(st.session_state.scenes), default_dur=duration)
+
+    img_file = st.session_state.scene_images[idx]
+    src_name = "Existing Image"
+    if regen_image or not img_file or not os.path.exists(img_file):
+        full_prompt = f"{style_suffix}. Scene subject: {sc.get('visual', '')}"
+        img_file = os.path.join("reels_keyframes", f"kf_{idx}_{int(time.time() * 1000)}.png")
+        pil_im, src_name = generate_styled_image(
+            prompt_text=full_prompt,
+            target_w=target_w,
+            target_h=target_h,
+            gemini_key=gemini_key,
+            hf_token=hf_token,
+            cf_acc=cf_acc,
+            cf_tok=cf_tok,
+            fal_key=fal_key,
+            poll_key=poll_key,
+            seed=500 + idx * 17 + seed_offset,
+        )
+        pil_im.save(img_file)
+        st.session_state.scene_images[idx] = img_file
+
+    vid_file = os.path.join("reels_clips", f"clip_{idx}_{int(time.time() * 1000)}.mp4")
+    build_animated_scene_clip(
+        img_path=img_file,
+        out_mp4=vid_file,
+        target_w=target_w,
+        target_h=target_h,
+        duration=duration,
+        motion=sc.get("motion", "Zoom In"),
+        idx=idx,
+    )
+    st.session_state.scene_videos[idx] = vid_file
+    st.session_state.scene_durations[idx] = float(duration)
+    return src_name
+
+
 @st.cache_resource(show_spinner=False)
 def load_font(size: int, is_kannada: bool = False):
     font_size = max(16, int(size))
@@ -689,7 +761,7 @@ st.markdown(
         <span style="font-size:18px;font-weight:800;">10 Viral Growth Prompts • 10 Animation Styles • Mic Dubbing • English & Kannada</span>
       </div>
       <div style="color:#cbd5e1;font-size:13px;margin-top:6px;">
-        Family, Kids, Entertainment & Mythology — Reference Links, Custom Briefs, 10 Animation Styles, Live Voice Dubbing & Bilingual Subtitles
+        Family, Kids, Entertainment & Mythology — Reference Links, Custom Briefs, In-Between Image Insertion, Single-Scene Edits & Bilingual Subtitles
       </div>
     </div>
     """,
@@ -720,6 +792,8 @@ with st.sidebar:
     )
     target_w, target_h = FORMAT_PRESETS[st.session_state.format_preset]
     st.caption(f"Output Resolution: **{target_w} × {target_h}**")
+
+_sync_media_lists(len(st.session_state.scenes))
 
 # --- 5 MAIN TABS ---
 tab1, tab2, tab3, tab4, tab5 = st.tabs([
@@ -847,7 +921,7 @@ Rewrite and customize the prompt above so it directly incorporates the creator's
 with tab2:
     st.subheader("2. Bilingual Reel / Short Script Builder (English + Kannada)")
     st.caption(f"Current Niche: **{st.session_state.niche_input}** | Current Topic: **{st.session_state.topic_input}**")
-    num_scenes = st.slider("Number of Reel Scenes (3 to 8)", 3, 8, len(st.session_state.scenes))
+    num_scenes = st.slider("Number of Reel Scenes (3 to 12)", 3, 12, max(3, min(12, len(st.session_state.scenes))))
     script_mod_notes = st.text_area(
         "Modification Instructions for Script & Scenes:",
         value=st.session_state.custom_brief_input,
@@ -882,6 +956,10 @@ where "motion" is one of ["Zoom In", "Zoom Out", "Pan Right", "Pan Left"].
                 parsed = json.loads(raw)
                 if isinstance(parsed, list) and parsed:
                     st.session_state.scenes = parsed[:num_scenes]
+                    st.session_state.scene_images = [""] * len(st.session_state.scenes)
+                    st.session_state.scene_videos = [""] * len(st.session_state.scenes)
+                    st.session_state.scene_durations = [4.5] * len(st.session_state.scenes)
+                    st.session_state.scene_audios = [""] * len(st.session_state.scenes)
                     st.session_state.widget_rev += 1
                     st.success(f"Updated {len(st.session_state.scenes)} scenes for '{st.session_state.topic_input}'!")
                     st.rerun()
@@ -919,67 +997,209 @@ where "motion" is one of ["Zoom In", "Zoom Out", "Pan Right", "Pan Left"].
                 )
 
 # ==============================================================================
-# TAB 3: GENERATE 10-STYLE ARTWORK & ANIMATED VIDEO CLIPS
+# TAB 3: GENERATE 10-STYLE ARTWORK, INSERT BETWEEN SCENES & PER-SCENE EDITS
 # ==============================================================================
 with tab3:
     st.subheader(f"3. Render Visuals in Style: {st.session_state.selected_style}")
-    clip_duration = st.slider("Base Visual Duration per Scene (seconds)", 3.0, 7.0, 4.5, 0.5)
+    clip_duration = st.slider("Default Visual Duration per Scene (seconds)", 3.0, 7.0, 4.5, 0.5)
+    _sync_media_lists(len(st.session_state.scenes), default_dur=clip_duration)
 
     if st.button("🎨 Generate All Scene Artworks & Animated Clips", type="primary", use_container_width=True):
-        os.makedirs("reels_keyframes", exist_ok=True)
-        os.makedirs("reels_clips", exist_ok=True)
         style_suffix = ANIMATION_STYLES_10[st.session_state.selected_style]
-        imgs_out, vids_out = [], []
         prog = st.progress(0.0)
         status = st.empty()
+        ok_count = 0
 
         for idx, sc in enumerate(st.session_state.scenes):
             status.info(f"Rendering Scene {idx + 1}/{len(st.session_state.scenes)}...")
-            full_prompt = f"{style_suffix}. Scene subject: {sc.get('visual', '')}"
-            img_file = os.path.join("reels_keyframes", f"kf_{idx}_{int(time.time())}.png")
-            vid_file = os.path.join("reels_clips", f"clip_{idx}_{int(time.time())}.mp4")
-
             try:
-                pil_im, src_name = generate_styled_image(
-                    prompt_text=full_prompt,
+                src_name = _render_single_scene(
+                    idx=idx,
+                    sc=sc,
+                    duration=clip_duration,
                     target_w=target_w,
                     target_h=target_h,
+                    style_suffix=style_suffix,
                     gemini_key=gemini_key,
                     hf_token=hf_token,
                     cf_acc=cf_acc,
                     cf_tok=cf_tok,
                     fal_key=fal_key,
                     poll_key=poll_key,
-                    seed=500 + idx * 17,
+                    regen_image=True,
+                    seed_offset=0,
                 )
-                pil_im.save(img_file)
-                build_animated_scene_clip(
-                    img_path=img_file,
-                    out_mp4=vid_file,
-                    target_w=target_w,
-                    target_h=target_h,
-                    duration=clip_duration,
-                    motion=sc.get("motion", "Zoom In"),
-                    idx=idx,
-                )
-                imgs_out.append(img_file)
-                vids_out.append(vid_file)
+                ok_count += 1
                 st.toast(f"Scene {idx + 1} rendered via {src_name}")
             except Exception as exc:
                 st.error(f"Scene {idx + 1} failed: {exc}")
             prog.progress((idx + 1) / len(st.session_state.scenes))
 
-        st.session_state.scene_images = imgs_out
-        st.session_state.scene_videos = vids_out
-        if vids_out:
-            status.success(f"All {len(vids_out)} animated clips ready!")
+        if ok_count:
+            status.success(f"All {ok_count} animated clips ready! Scroll down to insert images between scenes or tweak any single scene.")
 
-    if st.session_state.scene_images:
-        cols = st.columns(min(4, len(st.session_state.scene_images)))
-        for idx, ip in enumerate(st.session_state.scene_images):
-            if os.path.exists(ip):
-                with cols[idx % len(cols)]:
-                    st.image(ip, caption=f"Scene {idx + 1}", use_container_width=True)
+    # --- INSERT YOUR OWN IMAGES IN BETWEEN SCENES ---
+    with st.expander("➕ Insert Your Own Images In Between Scenes", expanded=True):
+        ins_files = st.file_uploader(
+            "Select image(s) to insert into your timeline",
+            type=["png", "jpg", "jpeg", "webp"],
+            accept_multiple_files=True,
+            key="insert_between_imgs",
+        )
+        pos_options = [f"Before Scene {i + 1}" for i in range(len(st.session_state.scenes))] + [
+            f"After Scene {len(st.session_state.scenes)} (At End)"
+        ]
+        ins_pos = st.selectbox("Where should the image(s) be inserted?", pos_options, index=len(pos_options) - 1)
+        ins_motion = st.selectbox("Motion for Inserted Image Clip", MOTION_MODES, index=0)
+        ins_dur = st.slider("Duration per Inserted Image (seconds)", 2.5, 8.0, float(clip_duration), 0.5, key="ins_dur_slider")
+        ins_note = st.text_input("Optional caption/note for the inserted scene", placeholder="e.g., Added transition frame between Scene 2 and Scene 3")
+
+        if st.button("📥 Insert Image(s) Into Timeline", use_container_width=True):
+            if not ins_files:
+                st.warning("Please choose at least one image file first.")
+            else:
+                os.makedirs("reels_keyframes", exist_ok=True)
+                os.makedirs("reels_clips", exist_ok=True)
+                insert_at = len(st.session_state.scenes) if "At End" in ins_pos else int(ins_pos.split("Scene ")[1].split()[0]) - 1
+                style_suffix = ANIMATION_STYLES_10[st.session_state.selected_style]
+
+                for offset, uf in enumerate(ins_files):
+                    idx_target = insert_at + offset
+                    img_out = os.path.join("reels_keyframes", f"custom_ins_{idx_target}_{int(time.time() * 1000)}.png")
+                    vid_out = os.path.join("reels_clips", f"clip_ins_{idx_target}_{int(time.time() * 1000)}.mp4")
+
+                    with Image.open(uf) as raw_im:
+                        fitted = ensure_exact_size(raw_im, target_w, target_h)
+                        fitted.save(img_out)
+
+                    build_animated_scene_clip(
+                        img_path=img_out,
+                        out_mp4=vid_out,
+                        target_w=target_w,
+                        target_h=target_h,
+                        duration=ins_dur,
+                        motion=ins_motion,
+                        idx=idx_target,
+                    )
+
+                    new_sc = {
+                        "narration_en": ins_note.strip() or f"Custom visual moment {idx_target + 1}.",
+                        "narration_kn": ins_note.strip() or f"ವಿಶೇಷ ದೃಶ್ಯ {idx_target + 1}.",
+                        "visual": f"{style_suffix}. {ins_note.strip() or 'Custom uploaded visual frame'}",
+                        "motion": ins_motion,
+                    }
+                    st.session_state.scenes.insert(idx_target, new_sc)
+                    st.session_state.scene_images.insert(idx_target, img_out)
+                    st.session_state.scene_videos.insert(idx_target, vid_out)
+                    st.session_state.scene_durations.insert(idx_target, float(ins_dur))
+                    st.session_state.scene_audios.insert(idx_target, "")
+
+                st.session_state.widget_rev += 1
+                st.success(f"Inserted {len(ins_files)} image clip(s) at {ins_pos}!")
+                st.rerun()
+
+    # --- PER-SCENE PREVIEW, IMPROVE/MODIFY SINGLE IMAGE & ALTER ANIMATION ---
+    st.markdown("### 🎞️ Scene-by-Scene Preview, Missing Detail Fix & Motion Controls")
+    style_suffix = ANIMATION_STYLES_10[st.session_state.selected_style]
+
+    for idx, sc in enumerate(st.session_state.scenes):
+        ip = st.session_state.scene_images[idx] if idx < len(st.session_state.scene_images) else ""
+        vp = st.session_state.scene_videos[idx] if idx < len(st.session_state.scene_videos) else ""
+        cur_dur = float(st.session_state.scene_durations[idx]) if idx < len(st.session_state.scene_durations) else float(clip_duration)
+
+        with st.expander(f"🖼️ Scene {idx + 1} — Visual, Fix Details & Animation", expanded=(idx < 2)):
+            left_col, right_col = st.columns([1.1, 1.9])
+            with left_col:
+                if ip and os.path.exists(ip):
+                    st.image(ip, caption=f"Scene {idx + 1} Image", use_container_width=True)
+                else:
+                    st.info("No image generated yet for this scene.")
+                if vp and os.path.exists(vp):
+                    st.caption("Animated Motion Clip Preview:")
+                    st.video(vp)
+
+            with right_col:
+                mod_note = st.text_input(
+                    f"Modification / Missing Detail Note for Scene {idx + 1} Only:",
+                    placeholder="e.g., Add glowing golden sunrise rays, show calm expression, fix background...",
+                    key=f"sc_mod_note_{idx}",
+                )
+                m_c1, m_c2 = st.columns(2)
+                with m_c1:
+                    cur_mot = sc.get("motion", "Zoom In")
+                    new_mot = st.selectbox(
+                        f"Scene {idx + 1} Animation Motion",
+                        MOTION_MODES,
+                        index=MOTION_MODES.index(cur_mot) if cur_mot in MOTION_MODES else 0,
+                        key=f"sc_mot_edit_{idx}",
+                    )
+                with m_c2:
+                    new_dur = st.slider(
+                        f"Scene {idx + 1} Duration (s)",
+                        2.0,
+                        9.0,
+                        cur_dur,
+                        0.5,
+                        key=f"sc_dur_edit_{idx}",
+                    )
+
+                btn_c1, btn_c2 = st.columns(2)
+                with btn_c1:
+                    if st.button(f"🔁 Recreate ONLY Scene {idx + 1} Image + Clip", key=f"regen_sc_{idx}", use_container_width=True):
+                        sc["motion"] = new_mot
+                        if mod_note.strip():
+                            base_vis = sc.get("visual", "").strip()
+                            sc["visual"] = f"{base_vis}. Improvisation & missing details: {mod_note.strip()}".strip(". ")
+                        with st.spinner(f"Recreating ONLY Scene {idx + 1} image and motion clip..."):
+                            try:
+                                src_name = _render_single_scene(
+                                    idx=idx,
+                                    sc=sc,
+                                    duration=new_dur,
+                                    target_w=target_w,
+                                    target_h=target_h,
+                                    style_suffix=style_suffix,
+                                    gemini_key=gemini_key,
+                                    hf_token=hf_token,
+                                    cf_acc=cf_acc,
+                                    cf_tok=cf_tok,
+                                    fal_key=fal_key,
+                                    poll_key=poll_key,
+                                    regen_image=True,
+                                    seed_offset=int(time.time()) % 997,
+                                )
+                                st.success(f"Scene {idx + 1} updated via {src_name} without touching other scenes!")
+                                st.rerun()
+                            except Exception as exc:
+                                st.error(f"Scene {idx + 1} regeneration failed: {exc}")
+
+                with btn_c2:
+                    if st.button(f"🎬 Re-Animate ONLY Scene {idx + 1} Motion", key=f"reanim_sc_{idx}", use_container_width=True):
+                        sc["motion"] = new_mot
+                        if not ip or not os.path.exists(ip):
+                            st.warning("Generate or upload an image for this scene first.")
+                        else:
+                            with st.spinner(f"Re-rendering motion for Scene {idx + 1} ({new_mot})..."):
+                                try:
+                                    _render_single_scene(
+                                        idx=idx,
+                                        sc=sc,
+                                        duration=new_dur,
+                                        target_w=target_w,
+                                        target_h=target_h,
+                                        style_suffix=style_suffix,
+                                        gemini_key=gemini_key,
+                                        hf_token=hf_token,
+                                        cf_acc=cf_acc,
+                                        cf_tok=cf_tok,
+                                        fal_key=fal_key,
+                                        poll_key=poll_key,
+                                        regen_image=False,
+                                    )
+                                    st.success(f"Scene {idx + 1} motion updated to {new_mot} ({new_dur}s)!")
+                                    st.rerun()
+                                except Exception as exc:
+                                    st.error(f"Motion re-render failed: {exc}")
 
 # ==============================================================================
 # TAB 4: YOUR OWN VOICE (MIC RECORDING / UPLOAD) OR AI KANNADA/ENGLISH VOICE
@@ -987,6 +1207,7 @@ with tab3:
 with tab4:
     st.subheader("4. Voice Dubbing Studio — Record Your Own Voice, Upload Audio, or Use AI Voice")
     os.makedirs("reels_audio", exist_ok=True)
+    _sync_media_lists(len(st.session_state.scenes), default_dur=4.5)
 
     voice_source = st.radio(
         "Choose How You Want to Voice Your Reel:",
@@ -996,9 +1217,6 @@ with tab4:
             "🤖 AI Neural Voiceover (Kannada or English Free TTS)",
         ],
     )
-
-    while len(st.session_state.scene_audios) < len(st.session_state.scenes):
-        st.session_state.scene_audios.append("")
 
     if "Record My Own Voice" in voice_source:
         for idx, sc in enumerate(st.session_state.scenes):
@@ -1081,6 +1299,7 @@ with tab4:
 # ==============================================================================
 with tab5:
     st.subheader("5. Subtitles (Kannada / English / Dual) & Export Final MP4")
+    _sync_media_lists(len(st.session_state.scenes), default_dur=4.5)
     s1, s2, s3 = st.columns(3)
     with s1:
         st.session_state.sub_mode = st.selectbox(
@@ -1106,8 +1325,11 @@ with tab5:
         st.session_state.hook_highlight_words = st.text_input("Yellow Highlight Words", value=st.session_state.hook_highlight_words)
 
     if st.button("🚀 Render Final Reel / Short MP4", type="primary", use_container_width=True):
-        valid_vids = [p for p in st.session_state.scene_videos if os.path.exists(p)]
-        if not valid_vids:
+        valid_pairs = [
+            (i, p) for i, p in enumerate(st.session_state.scene_videos)
+            if p and os.path.exists(p)
+        ]
+        if not valid_pairs:
             st.error("Please generate your scene visuals in Tab 3 first.")
         else:
             os.makedirs("final_reels", exist_ok=True)
@@ -1115,14 +1337,15 @@ with tab5:
             clips, handles = [], []
             try:
                 with st.spinner("Assembling video, voice dubbing, Kannada & English subtitles, and music..."):
-                    for idx, vp in enumerate(valid_vids):
+                    for idx, vp in valid_pairs:
                         vc = VideoFileClip(vp)
                         handles.append(vc)
                         sc = st.session_state.scenes[idx] if idx < len(st.session_state.scenes) else {}
                         aud_p = st.session_state.scene_audios[idx] if idx < len(st.session_state.scene_audios) else ""
+                        sc_dur = float(st.session_state.scene_durations[idx]) if idx < len(st.session_state.scene_durations) else float(vc.duration or 4.0)
 
                         vo_clip = None
-                        target_dur = float(vc.duration or 4.0)
+                        target_dur = max(1.0, float(vc.duration or sc_dur), sc_dur)
                         if aud_p and os.path.exists(aud_p):
                             vo_raw = AudioFileClip(aud_p)
                             handles.append(vo_raw)
