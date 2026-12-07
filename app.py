@@ -300,7 +300,7 @@ def call_gemini_text(api_key: str, prompt_text: str) -> str:
         raise ValueError("Please enter your free Gemini API Key in the left sidebar first.")
     client = genai.Client(api_key=api_key.strip())
     last_err = None
-    for model_name in ["gemini-2.5-flash", "gemini-2.0-flash"]:
+    for model_name in ["gemini-3.8-flash", "gemini-3.5-flash-lite"]:
         for attempt in range(2):
             try:
                 resp = client.models.generate_content(model=model_name, contents=prompt_text)
