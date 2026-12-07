@@ -17,7 +17,7 @@ import streamlit as st
 from google import genai
 from google.genai import types
 from huggingface_hub import InferenceClient
-from PIL import Image, ImageDraw, ImageEnhance, ImageFont
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
 from moviepy.editor import (
     AudioFileClip,
     CompositeAudioClip,
@@ -467,7 +467,15 @@ def generate_styled_image(
     raise RuntimeError("All image generators failed: " + " | ".join(errors))
 
 
-def build_animated_scene_clip(img_path: str, out_mp4: str, target_w: int, target_h: int, duration: float, motion: str, idx: int):
+def build_animated_scene_clip(
+    img_path: str,
+    out_mp4: str,
+    target_w: int,
+    target_h: int,
+    duration: float,
+    motion: str,
+    idx: int,
+):
     resampling = getattr(Image, "Resampling", Image).LANCZOS
     safe_dur = max(1.8, float(duration))
     modes = ["Zoom In", "Pan Right", "Zoom Out", "Pan Left"]
@@ -475,40 +483,58 @@ def build_animated_scene_clip(img_path: str, out_mp4: str, target_w: int, target
 
     with Image.open(img_path) as im:
         base_rgb = ensure_exact_size(im.convert("RGB"), target_w, target_h)
-        base_rgb = ImageEnhance.Contrast(base_rgb).enhance(1.06)
-        base_rgb = ImageEnhance.Color(base_rgb).enhance(1.08)
+        base_rgb = ImageEnhance.Contrast(base_rgb).enhance(1.07)
+        base_rgb = ImageEnhance.Color(base_rgb).enhance(1.10)
 
-    overscan = 1.26
+    aura_rgb = base_rgb.filter(ImageFilter.GaussianBlur(radius=14))
+    aura_arr = np.asarray(aura_rgb, dtype=np.float32)
+
+    overscan = 1.32
     cw, ch = int(round(target_w * overscan)), int(round(target_h * overscan))
     canvas = base_rgb.resize((cw, ch), resampling)
 
+    yy, xx = np.mgrid[0:target_h, 0:target_w].astype(np.float32)
+    nx = (xx / max(1.0, target_w - 1)) * 2.0 - 1.0
+    ny = (yy / max(1.0, target_h - 1)) * 2.0 - 1.0
+    radial_weight = np.clip((nx * nx + ny * ny) * 0.45, 0.0, 1.0)[..., None]
+
     def make_frame(t):
         u = max(0.0, min(1.0, float(t) / safe_dur))
-        smooth_u = u * u * (3.0 - 2.0 * u)
-        if active == "Zoom In":
-            scale = 1.03 + 0.18 * smooth_u
-        elif active == "Zoom Out":
-            scale = 1.21 - 0.18 * smooth_u
-        else:
-            scale = 1.12
+        ease_u = 0.5 - 0.5 * math.cos(math.pi * u)
 
+        breath = 0.018 * math.sin(2.0 * math.pi * u + idx * 0.8)
+        if active == "Zoom In":
+            scale = 1.04 + 0.16 * ease_u + breath
+        elif active == "Zoom Out":
+            scale = 1.20 - 0.16 * ease_u + breath
+        else:
+            scale = 1.12 + breath
+
+        scale = max(1.02, min(1.28, scale))
         win_w = max(2, int(round(target_w / scale)))
         win_h = max(2, int(round(target_h / scale)))
-        pan_max = 36.0
+
+        pan_x_amp = 42.0
+        pan_y_amp = 24.0
         if active == "Pan Right":
-            dx = (smooth_u - 0.5) * 2.0 * pan_max
-            dy = 0.0
+            dx = (ease_u - 0.5) * 2.0 * pan_x_amp + 8.0 * math.sin(2.0 * math.pi * u)
+            dy = 10.0 * math.sin(math.pi * u)
         elif active == "Pan Left":
-            dx = (0.5 - smooth_u) * 2.0 * pan_max
-            dy = 0.0
+            dx = (0.5 - ease_u) * 2.0 * pan_x_amp - 8.0 * math.sin(2.0 * math.pi * u)
+            dy = -10.0 * math.sin(math.pi * u)
         else:
-            dx = math.sin(u * math.pi) * 10.0
-            dy = (smooth_u - 0.5) * 18.0
+            dx = 14.0 * math.sin(2.0 * math.pi * u + idx)
+            dy = (ease_u - 0.5) * pan_y_amp + 6.0 * math.cos(2.0 * math.pi * u)
 
         x0 = max(0, min(cw - win_w, int(round((cw - win_w) * 0.5 + dx))))
         y0 = max(0, min(ch - win_h, int(round((ch - win_h) * 0.5 + dy))))
+
         cropped = canvas.crop((x0, y0, x0 + win_w, y0 + win_h)).resize((target_w, target_h), resampling)
-        return np.asarray(cropped, dtype=np.uint8)
+        frame_f = np.asarray(cropped, dtype=np.float32)
+
+        glow_strength = 0.08 + 0.05 * math.sin(2.0 * math.pi * u)
+        frame_f = np.clip(frame_f + aura_arr * glow_strength * (0.35 + 0.65 * radial_weight), 0, 255)
+        return frame_f.astype(np.uint8)
 
     clip = DynamicVideoClip(make_frame, duration=safe_dur).set_duration(safe_dur)
     try:
@@ -526,21 +552,38 @@ def build_animated_scene_clip(img_path: str, out_mp4: str, target_w: int, target
 
 @st.cache_resource(show_spinner=False)
 def load_font(size: int, is_kannada: bool = False):
+    font_size = max(16, int(size))
     if is_kannada:
         kn_path = "/tmp/NotoSansKannada-Bold.ttf"
-        if not os.path.exists(kn_path):
-            try:
-                r = requests.get(
-                    "https://github.com/google/fonts/raw/main/ofl/notosanskannada/static/NotoSansKannada-Bold.ttf",
-                    timeout=20,
-                )
-                if r.ok and len(r.content) > 30000:
-                    with open(kn_path, "wb") as f:
-                        f.write(r.content)
-            except Exception:
-                pass
-        if os.path.exists(kn_path):
-            return ImageFont.truetype(kn_path, int(size))
+        kn_urls = [
+            "https://github.com/google/fonts/raw/main/ofl/notosanskannada/NotoSansKannada%5Bwght%5D.ttf",
+            "https://github.com/openmaptiles/fonts/raw/master/noto-sans/NotoSansKannada-Bold.ttf",
+            "https://github.com/jenskutilek/free-fonts/raw/master/Noto/Noto%20Sans%20Kannada/TTF/NotoSansKannada-Bold.ttf",
+        ]
+        if not os.path.exists(kn_path) or os.path.getsize(kn_path) < 20000:
+            for url in kn_urls:
+                try:
+                    r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=25)
+                    if r.ok and len(r.content) > 20000 and not r.content.lstrip().startswith(b"<!DOCTYPE html"):
+                        with open(kn_path, "wb") as f:
+                            f.write(r.content)
+                        break
+                except Exception:
+                    continue
+
+        for cand in (
+            kn_path,
+            "/usr/share/fonts/truetype/noto/NotoSansKannada-Bold.ttf",
+            "/usr/share/fonts/truetype/noto/NotoSansKannada-Regular.ttf",
+        ):
+            if os.path.exists(cand) and os.path.getsize(cand) > 20000:
+                try:
+                    test_font = ImageFont.truetype(cand, font_size)
+                    bbox = test_font.getbbox("ಕ")
+                    if bbox and (bbox[2] - bbox[0]) > 2:
+                        return test_font
+                except Exception:
+                    continue
 
     for p in (
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
@@ -548,7 +591,10 @@ def load_font(size: int, is_kannada: bool = False):
         "arialbd.ttf",
     ):
         if os.path.exists(p):
-            return ImageFont.truetype(p, int(size))
+            try:
+                return ImageFont.truetype(p, font_size)
+            except Exception:
+                continue
     return ImageFont.load_default()
 
 
@@ -724,7 +770,6 @@ with tab1:
         f"{st.session_state.custom_brief_input}"
     )
 
-    # Always refresh active_prompt_text automatically whenever niche, topic, links, brief, or prompt selection changes
     if not st.session_state.active_prompt_text or current_sig != st.session_state.last_prompt_signature:
         st.session_state.active_prompt_text = _build_filled_prompt(
             st.session_state.chosen_prompt_name,
