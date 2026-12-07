@@ -17,7 +17,7 @@ import streamlit as st
 from google import genai
 from google.genai import types
 from huggingface_hub import InferenceClient
-from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
+from PIL import Image, ImageDraw, ImageEnhance, ImageFont
 from moviepy.editor import (
     AudioFileClip,
     CompositeAudioClip,
@@ -64,7 +64,6 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# --- 10 VISUAL & ANIMATION STYLES (FROM YOUR ANIMATION REEL LINK) ---
 ANIMATION_STYLES_10 = {
     "1. 3D Pixar / Disney Feature Animation": (
         "3D Pixar and Disney feature film animation style, expressive stylized character, "
@@ -129,7 +128,6 @@ SUBTITLE_MODES = ["English Only", "Kannada Only", "Dual (English + Kannada)", "N
 SUBTITLE_POSITIONS = ["Bottom (Reels Safe Zone)", "Center (Viral Hook Style)", "Top"]
 FPS = 24
 
-# --- ALL 10 GROWTH PROMPTS FROM YOUR SCREENSHOTS ---
 GROWTH_PROMPTS = {
     "Prompt 1: Niche Score (RPM, Competition & 50-Pt Verdict)": """I want to start a faceless YouTube & Reels channel in the niche: [NICHE]. Before I invest any time or money, score how worth pursuing it really is.
 
@@ -143,6 +141,8 @@ Rate it on 5 factors, 1 to 10, with a short reason for each:
 Then give me a total out of 50, a one-line verdict on whether to enter, the single biggest risk of building here, and one underserved angle a new channel could realistically own within 6 months of consistent posting.""",
 
     "Prompt 2: Competitor DNA Reverse-Engineer": """Analyze this YouTube / Instagram competitor channel or niche leader: [COMPETITOR] in the [NICHE] space.
+Reference links & inspiration:
+[REF_LINKS]
 
 Reverse engineer exactly why it works so I can build a sharper competitor. Be specific, not surface level:
 - Content format: average video length, structure from open to close, pacing, and visual consistency.
@@ -151,6 +151,8 @@ Reverse engineer exactly why it works so I can build a sharper competitor. Be sp
 - Finish by naming one clear content gap: a topic, angle, or format this audience wants but is not getting. That gap is my entry point. Deliver it all as a structured channel DNA report.""",
 
     "Prompt 3: 10 High-CTR Viral Titles & Cover Brief": """Write 10 high-performing YouTube / Reels titles for this video concept: [TOPIC] in niche [NICHE].
+Reference links & style notes:
+[REF_LINKS]
 
 Engineer every title purely for click-through rate and scroll-stop power, using this exact mix:
 - 2+ curiosity gap titles that withhold one critical detail
@@ -163,6 +165,8 @@ Rules: every title must be fully deliverable, 6 to 12 words, and at least 3 must
 Then pick the single strongest title, explain in one sentence why it wins on CTR, and describe the thumbnail/cover image that pairs with it in 2 to 3 sentences.""",
 
     "Prompt 4: First 60-Second Retention Hook Builder": """Write the first 60 seconds of a voiceover script for a video titled: "[TOPIC]" in niche [NICHE].
+Reference links & notes:
+[REF_LINKS]
 
 Engineer the hook to hold viewers through the first minute, where most drop-off happens. Follow this structure strictly:
 - 0 to 5s: open with the single most extreme or counterintuitive fact in the video. Zero greeting, no intro, no "hey guys".
@@ -173,6 +177,8 @@ Engineer the hook to hold viewers through the first minute, where most drop-off 
 Write clean, direct voiceover narration where every sentence pulls into the next.""",
 
     "Prompt 5: Complete 4-Phase Retention Script Ghostwriter": """Write a complete retention-engineered voiceover script for a video titled: "[TOPIC]" in niche [NICHE].
+Reference links & notes:
+[REF_LINKS]
 
 Build it across 4 phases. Do not deviate, and do not pad any phase:
 - Phase 1, Hook (first 15-60 seconds): open with the most surprising fact, match the hook immediately, and make leaving feel costly.
@@ -181,6 +187,8 @@ Build it across 4 phases. Do not deviate, and do not pad any phase:
 - Phase 4, Payoff: resolve the central tension, then close on one unexpected fact or perspective shift that makes the video feel complete. No generic summary, no "like and subscribe" filler.""",
 
     "Prompt 6: High-CTR Thumbnail & Reel Cover Design Brief": """Create a complete thumbnail & vertical Reel cover design brief for a video titled: "[TOPIC]" in niche [NICHE].
+Reference links & notes:
+[REF_LINKS]
 
 Cover every element needed:
 - Background: recommended environment (solid color, blurred scene, graphic treatment, or image type) and why it earns the click.
@@ -192,6 +200,8 @@ Cover every element needed:
 - A/B variants: 2 alternative versions testing different click hypotheses.""",
 
     "Prompt 7: 30-Day Strategic Upload Calendar": """Create a full 30-day upload calendar for a brand-new faceless channel in the niche: [NICHE]. Frequency: 3 to 5 videos per week (Reels/Shorts + weekly deep dive).
+Reference links & notes:
+[REF_LINKS]
 
 For every video include:
 1. Upload day and week number
@@ -203,6 +213,8 @@ For every video include:
 Structure with intention: the first 4 videos establish channel authority and trust. From Week 2, alternate search-anchored evergreen videos with high-upside viral entertainment swings. Close by naming the single video with the highest breakout ceiling and why.""",
 
     "Prompt 8: Complete Faceless Channel Brand Identity": """Define the complete brand identity for a new faceless channel in the niche: [NICHE].
+Reference links & notes:
+[REF_LINKS]
 
 - Positioning: one sharp sentence on who the channel is for, what it reliably delivers, and what makes it meaningfully different from existing channels.
 - Tone of voice: 3 precise adjectives, plus 1 tone the channel must strictly avoid and why it would repel this audience.
@@ -210,6 +222,8 @@ Structure with intention: the first 4 videos establish channel authority and tru
 - Recurring series: propose one signature series that can run 50+ episodes without wearing thin. Give the 2-sentence premise, episode title formula, and why it compounds subscriber loyalty.""",
 
     "Prompt 9: SEO Keyword & Viral Topic Miner": """Generate a full keyword and topic research report for a faceless channel in the niche: [NICHE] to shape the first 3 months of content. Keep every output concrete and ready to use:
+Reference links & notes:
+[REF_LINKS]
 
 - Primary keywords: 5 high-volume keywords/topics with estimated search intent (informational, entertainment, comparison) and competition level.
 - Long-tail keywords: 10 lower-competition, high-intent phrases a brand-new channel can realistically rank for within 60-90 days.
@@ -217,6 +231,8 @@ Structure with intention: the first 4 videos establish channel authority and tru
 - Trending subtopics: 3 rising subtopics in this niche that are growing fast and not yet saturated, with one line on why timing is ideal right now.""",
 
     "Prompt 10: YouTube Partner Map (0 to 100K Roadmap)": """Build a detailed growth roadmap for a faceless channel in the niche: [NICHE]. Be specific about realistic milestones at each stage:
+Reference links & notes:
+[REF_LINKS]
 
 - Phase 1 (0 to 1,000 subscribers & 4,000 watch hours / 10M Shorts views): realistic timeline for this niche, which formats build watch hours and followers fastest, and foundational habits that prepare for Phase 2.
 - Phase 2 (1,000 to 10,000 subscribers): optimal upload cadence and Shorts-to-long-form mix, how to study top competitors for ownable gaps, and exact analytics signals (retention %, swipe rate, CTR) showing readiness to scale.
@@ -225,21 +241,21 @@ Structure with intention: the first 4 videos establish channel authority and tru
 
 DEFAULT_SCENES = [
     {
-        "narration_en": "Most people work 40 years for money, yet never spend 40 minutes learning how money actually multiplies.",
-        "narration_kn": "ಹೆಚ್ಚಿನ ಜನರು ಹಣಕ್ಕಾಗಿ 40 ವರ್ಷ ದುಡಿಯುತ್ತಾರೆ, ಆದರೆ ಹಣ ಹೇಗೆ ದ್ವಿಗುಣಗೊಳ್ಳುತ್ತದೆ ಎಂದು 40 ನಿಮಿಷವೂ ಕಲಿಯುವುದಿಲ್ಲ.",
-        "visual": "Dramatic glowing golden hourglass filled with shining coins on a dark obsidian desk, volumetric light rays, cinematic close-up",
+        "narration_en": "Why did young Hanuman leap toward the glowing sun thinking it was a sweet golden fruit? Watch what happened next.",
+        "narration_kn": "ಹೊಳೆಯುವ ಸೂರ್ಯನನ್ನು ಸಿಹಿಯಾದ ಬಂಗಾರದ ಹಣ್ಣು ಎಂದು ಭಾವಿಸಿ ಬಾಲ ಹನುಮಂತ ಏಕೆ ಹಾರಿದನು? ಮುಂದೇನಾಯಿತು ನೋಡಿ.",
+        "visual": "Expressive young mythological monkey hero leaping joyfully toward a glowing golden sun above fluffy clouds, warm cinematic light",
         "motion": "Zoom In",
     },
     {
-        "narration_en": "Here is the hidden rule wealthy investors use: never let cash sit idle when compounding works 24 hours a day.",
-        "narration_kn": "ಶ್ರೀಮಂತ ಹೂಡಿಕೆದಾರರು ಬಳಸುವ ರಹಸ್ಯ ನಿಯಮವಿದು: ಚಕ್ರಬಡ್ಡಿ ದಿನದ 24 ಗಂಟೆಯೂ ಕೆಲಸ ಮಾಡುವಾಗ ಹಣವನ್ನು ಸುಮ್ಮನೆ ಇಡಬೇಡಿ.",
-        "visual": "Futuristic glowing upward financial growth staircase made of light rising into a starry night sky, dramatic perspective",
+        "narration_en": "Even the sky gods were stunned by his fearless courage and playful energy in this timeless family legend.",
+        "narration_kn": "ಈ ಕಾಲಾತೀತ ಕೌಟುಂಬಿಕ ಕಥೆಯಲ್ಲಿ ಬಾಲಕನ ನಿರ್ಭಯ ಧೈರ್ಯ ಮತ್ತು ತುಂಟತನವನ್ನು ಕಂಡು ದೇವತೆಗಳೇ ಬೆರಗಾದರು.",
+        "visual": "Cheerful young hero surrounded by warm glowing celestial sparkles and friendly mythical creatures in a vibrant sky",
         "motion": "Pan Right",
     },
     {
-        "narration_en": "Start small, stay consistent for 365 days, and watch your second income overtake your primary paycheck.",
-        "narration_kn": "ಚಿಕ್ಕದಾಗಿ ಪ್ರಾರಂಭಿಸಿ, 365 ದಿನ ಸ್ಥಿರವಾಗಿರಿ, ನಿಮ್ಮ ಎರಡನೇ ಆದಾಯವು ನಿಮ್ಮ ಸಂಬಳವನ್ನೇ ಮೀರಿಸುವುದನ್ನು ನೋಡಿ.",
-        "visual": "Heroic silhouette standing on a mountain peak overlooking a glowing golden sunrise city horizon, inspiring cinematic wide shot",
+        "narration_en": "True strength isn't just power—it's joy, devotion, and courage that brings the whole family together.",
+        "narration_kn": "ನಿಜವಾದ ಶಕ್ತಿ ಕೇವಲ ಬಲವಲ್ಲ—ಅದು ಕುಟುಂಬವನ್ನು ಒಗ್ಗೂಡಿಸುವ ಆನಂದ, ಭಕ್ತಿ ಮತ್ತು ಧೈರ್ಯ.",
+        "visual": "Warm golden sunset over a peaceful temple valley with joyful glowing light rays, uplifting family story ending",
         "motion": "Zoom Out",
     },
 ]
@@ -254,11 +270,36 @@ def _get_secret(name: str) -> str:
     return os.environ.get(name, "")
 
 
+def _build_filled_prompt(
+    prompt_choice: str,
+    niche: str,
+    topic: str,
+    competitor: str,
+    ref_links: str,
+    custom_brief: str,
+) -> str:
+    template = GROWTH_PROMPTS.get(prompt_choice, list(GROWTH_PROMPTS.values())[0])
+    filled = (
+        template.replace("[NICHE]", niche.strip() or "Family, Kids, Entertainment & Mythology")
+        .replace("[TOPIC]", topic.strip() or "Fun & inspiring mythology story for family and kids")
+        .replace("[COMPETITOR]", competitor.strip() or "Top family & kids mythology Reels/Shorts creators")
+        .replace("[REF_LINKS]", ref_links.strip() or "None provided")
+    )
+    if custom_brief and custom_brief.strip():
+        filled += f"\n\nAdditional Modifications & Custom Brief from Creator:\n{custom_brief.strip()}"
+    return filled
+
+
 # --- SESSION STATE ---
 for k, v in [
-    ("niche_input", "Personal Finance, AI Side Hustles & Wealth Psychology"),
-    ("topic_input", "3 Money Rules That Build a Second Income in 6 Months"),
-    ("competitor_input", "@razvanpb / Top Faceless Finance Channels"),
+    ("niche_input", "Family, Kids, Entertainment & Mythology"),
+    ("topic_input", "Fun & inspiring mythology stories for kids and families"),
+    ("competitor_input", "Top Family, Kids & Mythology Reels/Shorts Creators"),
+    ("ref_links_input", ""),
+    ("custom_brief_input", ""),
+    ("chosen_prompt_name", list(GROWTH_PROMPTS.keys())[0]),
+    ("active_prompt_text", ""),
+    ("last_prompt_signature", ""),
     ("strategy_output", ""),
     ("selected_style", list(ANIMATION_STYLES_10.keys())[0]),
     ("format_preset", list(FORMAT_PRESETS.keys())[0]),
@@ -273,8 +314,8 @@ for k, v in [
     ("sub_pos", "Bottom (Reels Safe Zone)"),
     ("sub_scale", 0.92),
     ("hook_banner_enabled", True),
-    ("hook_banner_text", "3 MONEY RULES NOBODY TEACHES"),
-    ("hook_highlight_words", "MONEY, NOBODY"),
+    ("hook_banner_text", "FAMILY MYTHOLOGY REEL"),
+    ("hook_highlight_words", "MYTHOLOGY, FAMILY"),
     ("widget_rev", 0),
 ]:
     if k not in st.session_state:
@@ -297,7 +338,7 @@ def run_async(coro):
 
 def call_gemini_text(api_key: str, prompt_text: str) -> str:
     if not api_key or not api_key.strip():
-        raise ValueError("Please enter your free Gemini API Key in the left sidebar first.")
+        raise ValueError("Please enter your free Gemini API Key in the left sidebar or Streamlit Secrets.")
     client = genai.Client(api_key=api_key.strip())
     last_err = None
     for model_name in ["gemini-3.8-flash", "gemini-3.5-flash-lite"]:
@@ -334,12 +375,13 @@ def generate_styled_image(
     hf_token: str = "",
     cf_acc: str = "",
     cf_tok: str = "",
+    fal_key: str = "",
+    poll_key: str = "",
     seed: int = 101,
 ):
     clean_p = " ".join(prompt_text.split())[:1200]
     errors = []
 
-    # 1. Gemini Image (Free Tier)
     if gemini_key and gemini_key.strip():
         try:
             client = genai.Client(api_key=gemini_key.strip())
@@ -356,7 +398,29 @@ def generate_styled_image(
         except Exception as e:
             errors.append(f"Gemini: {e}")
 
-    # 2. Hugging Face Free Inference (FLUX.1-schnell)
+    if fal_key and fal_key.strip():
+        try:
+            r = requests.post(
+                "https://fal.run/fal-ai/flux/schnell",
+                headers={"Authorization": f"Key {fal_key.strip()}", "Content-Type": "application/json"},
+                json={
+                    "prompt": clean_p,
+                    "image_size": {
+                        "width": max(512, min(1024, (target_w // 8) * 8)),
+                        "height": max(512, min(1024, (target_h // 8) * 8)),
+                    },
+                    "num_inference_steps": 4,
+                },
+                timeout=70,
+            )
+            if r.ok:
+                img_url = r.json().get("images", [{}])[0].get("url")
+                if img_url:
+                    img_bytes = requests.get(img_url, timeout=40).content
+                    return ensure_exact_size(Image.open(BytesIO(img_bytes)), target_w, target_h), "fal.ai FLUX Schnell"
+        except Exception as e:
+            errors.append(f"fal.ai: {e}")
+
     if hf_token and hf_token.strip():
         try:
             client = InferenceClient(token=hf_token.strip())
@@ -367,7 +431,6 @@ def generate_styled_image(
         except Exception as e:
             errors.append(f"HF: {e}")
 
-    # 3. Cloudflare Workers AI Free Daily Tier
     if cf_acc and cf_acc.strip() and cf_tok and cf_tok.strip():
         try:
             url = f"https://api.cloudflare.com/client/v4/accounts/{cf_acc.strip()}/ai/run/@cf/black-forest-labs/flux-1-schnell"
@@ -385,14 +448,16 @@ def generate_styled_image(
         except Exception as e:
             errors.append(f"Cloudflare: {e}")
 
-    # 4. Pollinations Zero-Key Free Fallback
     w_p = max(512, min(1024, (target_w // 8) * 8))
     h_p = max(512, min(1024, (target_h // 8) * 8))
     enc = urllib.parse.quote(clean_p[:360], safe="")
+    headers = {"User-Agent": "Mozilla/5.0"}
+    if poll_key and poll_key.strip():
+        headers["Authorization"] = f"Bearer {poll_key.strip()}"
     for attempt in range(2):
         try:
             url = f"https://image.pollinations.ai/prompt/{enc}?width={w_p}&height={h_p}&seed={seed + attempt}&model=flux&nologo=true"
-            r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=50)
+            r = requests.get(url, headers=headers, timeout=50)
             if r.ok and "image/" in r.headers.get("Content-Type", ""):
                 return ensure_exact_size(Image.open(BytesIO(r.content)), target_w, target_h), "Pollinations FLUX (Free)"
         except Exception as e:
@@ -502,7 +567,6 @@ def burn_hook_and_subtitles(
     rgba = frame_pil.convert("RGBA")
     draw = ImageDraw.Draw(rgba)
 
-    # Top Viral Hook Banner
     if hook_enabled and hook_text.strip():
         hi_words = {x.strip().lower() for x in hook_highlights.split(",") if x.strip()}
         h_font = load_font(max(24, int(w * 0.044)), is_kannada=False)
@@ -552,7 +616,6 @@ def burn_hook_and_subtitles(
     else:
         cur_y = h - total_box_h - max(135, int(h * 0.15))
 
-    # Translucent dark pill backdrop for maximum mobile readability
     pad_x = int(w * 0.06)
     draw.rounded_rectangle(
         [pad_x, cur_y - 8, w - pad_x, cur_y + total_box_h - 6],
@@ -580,7 +643,7 @@ st.markdown(
         <span style="font-size:18px;font-weight:800;">10 Viral Growth Prompts • 10 Animation Styles • Mic Dubbing • English & Kannada</span>
       </div>
       <div style="color:#cbd5e1;font-size:13px;margin-top:6px;">
-        100% Free Cloud Workflow — Validate Niche → Generate Viral Script → Render 10 Animation Styles → Dub Your Voice or AI Voice → Export 9:16 MP4
+        Family, Kids, Entertainment & Mythology — Reference Links, Custom Briefs, 10 Animation Styles, Live Voice Dubbing & Bilingual Subtitles
       </div>
     </div>
     """,
@@ -589,12 +652,13 @@ st.markdown(
 
 # --- SIDEBAR ---
 with st.sidebar:
-    st.header("🔑 Free API Keys ($0 Tier)")
-    st.caption("Get a free key from Google AI Studio (no credit card needed).")
-    gemini_key = st.text_input("Gemini API Key (Prompts + Script + Image)", value=_get_secret("GEMINI_API_KEY"), type="password")
-    hf_token = st.text_input("Hugging Face Token (Optional FLUX Backup)", value=_get_secret("HF_TOKEN"), type="password")
-    cf_acc = st.text_input("Cloudflare Account ID (Optional)", value=_get_secret("CF_ACCOUNT_ID"), type="password")
-    cf_tok = st.text_input("Cloudflare API Token (Optional)", value=_get_secret("CF_API_TOKEN"), type="password")
+    st.header("🔑 API Keys (Loaded from Secrets)")
+    gemini_key = st.text_input("Gemini API Key", value=_get_secret("GEMINI_API_KEY"), type="password")
+    hf_token = st.text_input("Hugging Face Token", value=_get_secret("HF_TOKEN"), type="password")
+    cf_acc = st.text_input("Cloudflare Account ID", value=_get_secret("CF_ACCOUNT_ID"), type="password")
+    cf_tok = st.text_input("Cloudflare API Token", value=_get_secret("CF_API_TOKEN"), type="password")
+    fal_key = st.text_input("fal.ai API Key", value=_get_secret("FAL_KEY"), type="password")
+    poll_key = st.text_input("Pollinations API Key", value=_get_secret("POLLINATIONS_API_KEY"), type="password")
 
     st.divider()
     st.header("🎨 Style & Video Format")
@@ -613,7 +677,7 @@ with st.sidebar:
 
 # --- 5 MAIN TABS ---
 tab1, tab2, tab3, tab4, tab5 = st.tabs([
-    "1️⃣ 10-Prompt Growth Lab",
+    "1️⃣ Prompts, Links & Brief",
     "2️⃣ Bilingual Script & Scenes",
     "3️⃣ 10-Style Visuals & Video",
     "4️⃣ Mic Dubbing, Upload & AI Voice",
@@ -621,40 +685,114 @@ tab1, tab2, tab3, tab4, tab5 = st.tabs([
 ])
 
 # ==============================================================================
-# TAB 1: ALL 10 VIRAL CHANNEL & MONETIZATION PROMPTS
+# TAB 1: LIVE NICHE/TOPIC SYNC + REFERENCE LINKS + CUSTOM BRIEF + 10 PROMPTS
 # ==============================================================================
 with tab1:
-    st.subheader("1. Faceless Channel & Second-Income Growth Engine (All 10 Prompts)")
+    st.subheader("1. Niche, Reference Links, Custom Brief & 10 Growth Prompts")
     c1, c2 = st.columns(2)
     with c1:
         st.session_state.niche_input = st.text_input("Your Channel Niche", value=st.session_state.niche_input)
         st.session_state.topic_input = st.text_input("Target Reel / Video Concept", value=st.session_state.topic_input)
     with c2:
-        st.session_state.competitor_input = st.text_input("Competitor Channel / Reference", value=st.session_state.competitor_input)
-        chosen_prompt_name = st.selectbox("Select Growth Prompt (1 to 10)", list(GROWTH_PROMPTS.keys()))
+        st.session_state.competitor_input = st.text_input("Competitor / Creator Reference", value=st.session_state.competitor_input)
+        st.session_state.chosen_prompt_name = st.selectbox(
+            "Select Growth Prompt (1 to 10)",
+            list(GROWTH_PROMPTS.keys()),
+            index=list(GROWTH_PROMPTS.keys()).index(st.session_state.chosen_prompt_name),
+        )
 
-    raw_template = GROWTH_PROMPTS[chosen_prompt_name]
-    filled_prompt = (
-        raw_template.replace("[NICHE]", st.session_state.niche_input)
-        .replace("[TOPIC]", st.session_state.topic_input)
-        .replace("[COMPETITOR]", st.session_state.competitor_input)
+    st.session_state.ref_links_input = st.text_area(
+        "Reference Reel / Shorts Links (Paste one link per line):",
+        value=st.session_state.ref_links_input,
+        placeholder="https://www.instagram.com/reel/...\nhttps://www.instagram.com/reels/...",
+        height=85,
     )
-    edited_prompt = st.text_area("Prompt Ready to Run (Auto-filled with your Niche & Topic):", value=filled_prompt, height=190)
 
-    if st.button("⚡ Run Selected Growth Prompt with Gemini", type="primary", use_container_width=True):
-        with st.spinner("Running growth strategy analysis..."):
+    st.session_state.custom_brief_input = st.text_area(
+        "Your Words / Changes / Brief (Describe what to focus on, change, or modify):",
+        value=st.session_state.custom_brief_input,
+        placeholder="e.g., Make it kid-friendly and fun for parents to watch together, highlight moral lessons, and use vibrant animation...",
+        height=85,
+    )
+
+    current_sig = (
+        f"{st.session_state.chosen_prompt_name}||"
+        f"{st.session_state.niche_input}||"
+        f"{st.session_state.topic_input}||"
+        f"{st.session_state.competitor_input}||"
+        f"{st.session_state.ref_links_input}||"
+        f"{st.session_state.custom_brief_input}"
+    )
+
+    # Always refresh active_prompt_text automatically whenever niche, topic, links, brief, or prompt selection changes
+    if not st.session_state.active_prompt_text or current_sig != st.session_state.last_prompt_signature:
+        st.session_state.active_prompt_text = _build_filled_prompt(
+            st.session_state.chosen_prompt_name,
+            st.session_state.niche_input,
+            st.session_state.topic_input,
+            st.session_state.competitor_input,
+            st.session_state.ref_links_input,
+            st.session_state.custom_brief_input,
+        )
+        st.session_state.last_prompt_signature = current_sig
+
+    b_col1, b_col2 = st.columns(2)
+    with b_col1:
+        if st.button("🔄 Sync Prompt with Current Niche & Links", use_container_width=True):
+            st.session_state.active_prompt_text = _build_filled_prompt(
+                st.session_state.chosen_prompt_name,
+                st.session_state.niche_input,
+                st.session_state.topic_input,
+                st.session_state.competitor_input,
+                st.session_state.ref_links_input,
+                st.session_state.custom_brief_input,
+            )
+            st.rerun()
+    with b_col2:
+        if st.button("✨ Tailor Prompt via Gemini from My Brief", use_container_width=True):
+            meta_prompt = f"""
+You are a viral short-form video strategist.
+Niche: {st.session_state.niche_input}
+Topic: {st.session_state.topic_input}
+Reference Links:
+{st.session_state.ref_links_input or "None"}
+
+Creator's Words / Brief / Modification Notes:
+{st.session_state.custom_brief_input or "Create a high-retention family & kids mythology Reel prompt."}
+
+Base Prompt Template:
+{st.session_state.active_prompt_text}
+
+Rewrite and customize the prompt above so it directly incorporates the creator's brief, niche, topic, and reference links while staying ready to edit. Output ONLY the final prompt text.
+"""
+            with st.spinner("Tailoring prompt from your brief and reference links..."):
+                try:
+                    st.session_state.active_prompt_text = call_gemini_text(gemini_key, meta_prompt)
+                    st.rerun()
+                except Exception as exc:
+                    st.error(str(exc))
+
+    edited_prompt = st.text_area(
+        "Editable Prompt (Modify any line directly before running):",
+        value=st.session_state.active_prompt_text,
+        height=210,
+    )
+    st.session_state.active_prompt_text = edited_prompt
+
+    if st.button("⚡ Run Prompt with Gemini", type="primary", use_container_width=True):
+        with st.spinner("Generating response for your current niche and brief..."):
             try:
-                st.session_state.strategy_output = call_gemini_text(gemini_key, edited_prompt)
+                st.session_state.strategy_output = call_gemini_text(gemini_key, st.session_state.active_prompt_text)
             except Exception as exc:
                 st.error(str(exc))
 
     if st.session_state.strategy_output:
-        st.markdown("### 📊 Strategy & Monetization Output")
+        st.markdown("### 📊 Generated Output")
         st.markdown(st.session_state.strategy_output)
         st.download_button(
-            "⬇️ Download Strategy Report (.txt)",
+            "⬇️ Download Output (.txt)",
             data=st.session_state.strategy_output,
-            file_name="faceless_channel_strategy.txt",
+            file_name="reel_strategy_output.txt",
             mime="text/plain",
         )
 
@@ -662,33 +800,36 @@ with tab1:
 # TAB 2: VIRAL REEL SCRIPT GENERATOR (ENGLISH + KANNADA + VISUAL PROMPTS)
 # ==============================================================================
 with tab2:
-    st.subheader("2. High-Retention Reel / Short Script Builder (English + Kannada)")
+    st.subheader("2. Bilingual Reel / Short Script Builder (English + Kannada)")
+    st.caption(f"Current Niche: **{st.session_state.niche_input}** | Current Topic: **{st.session_state.topic_input}**")
     num_scenes = st.slider("Number of Reel Scenes (3 to 8)", 3, 8, len(st.session_state.scenes))
-    extra_notes = st.text_area(
-        "Optional Angle, Hook Idea, or Facts to Include:",
-        placeholder="e.g., Focus on Indian middle-class salary traps, SIP compounding, and building a second digital income...",
+    script_mod_notes = st.text_area(
+        "Modification Instructions for Script & Scenes:",
+        value=st.session_state.custom_brief_input,
+        placeholder="Describe tone, pacing, character focus, or changes based on your reference links...",
         height=75,
     )
 
-    if st.button("✨ Generate Viral English + Kannada Reel Script", type="primary", use_container_width=True):
+    if st.button("✨ Generate / Update Bilingual Reel Script", type="primary", use_container_width=True):
         script_prompt = f"""
 Create a high-retention {num_scenes}-scene faceless Reel / YouTube Short script.
 Niche: {st.session_state.niche_input}
 Topic: {st.session_state.topic_input}
+Reference Links: {st.session_state.ref_links_input or "None"}
 Visual Style: {st.session_state.selected_style}
-Extra Notes: {extra_notes or "None"}
+Creator Modification Notes: {script_mod_notes or "None"}
 
 Rules:
 - Scene 1 MUST be a pattern-interrupt 0-3 second scroll-stopping hook with zero greeting.
 - Keep each scene's English narration crisp (1-2 punchy sentences, ~4-6 seconds spoken).
-- Provide an accurate, natural, high-impact Kannada translation in Kannada script for every scene.
+- Provide an accurate, natural, engaging Kannada translation in Kannada script for every scene.
 - Provide a vivid visual scene description without text overlays.
 
 Return ONLY a valid JSON array of {num_scenes} objects with exact keys:
 "narration_en", "narration_kn", "visual", "motion"
 where "motion" is one of ["Zoom In", "Zoom Out", "Pan Right", "Pan Left"].
 """
-        with st.spinner("Writing retention hook, Kannada script, and visual storyboard..."):
+        with st.spinner("Generating bilingual English + Kannada scenes..."):
             try:
                 raw = call_gemini_text(gemini_key, script_prompt)
                 if raw.startswith("```"):
@@ -697,7 +838,7 @@ where "motion" is one of ["Zoom In", "Zoom Out", "Pan Right", "Pan Left"].
                 if isinstance(parsed, list) and parsed:
                     st.session_state.scenes = parsed[:num_scenes]
                     st.session_state.widget_rev += 1
-                    st.success(f"Generated {len(st.session_state.scenes)} bilingual scenes!")
+                    st.success(f"Updated {len(st.session_state.scenes)} scenes for '{st.session_state.topic_input}'!")
                     st.rerun()
             except Exception as exc:
                 st.error(f"Script generation error: {exc}")
@@ -748,7 +889,7 @@ with tab3:
         status = st.empty()
 
         for idx, sc in enumerate(st.session_state.scenes):
-            status.info(f"Rendering Scene {idx + 1}/{len(st.session_state.scenes)} in {st.session_state.selected_style}...")
+            status.info(f"Rendering Scene {idx + 1}/{len(st.session_state.scenes)}...")
             full_prompt = f"{style_suffix}. Scene subject: {sc.get('visual', '')}"
             img_file = os.path.join("reels_keyframes", f"kf_{idx}_{int(time.time())}.png")
             vid_file = os.path.join("reels_clips", f"clip_{idx}_{int(time.time())}.mp4")
@@ -762,6 +903,8 @@ with tab3:
                     hf_token=hf_token,
                     cf_acc=cf_acc,
                     cf_tok=cf_tok,
+                    fal_key=fal_key,
+                    poll_key=poll_key,
                     seed=500 + idx * 17,
                 )
                 pil_im.save(img_file)
@@ -809,12 +952,10 @@ with tab4:
         ],
     )
 
-    # Ensure audio list matches scene count
     while len(st.session_state.scene_audios) < len(st.session_state.scenes):
         st.session_state.scene_audios.append("")
 
     if "Record My Own Voice" in voice_source:
-        st.info("Read the English or Kannada line shown below each scene and click the microphone button to dub your real voice!")
         for idx, sc in enumerate(st.session_state.scenes):
             with st.expander(f"🎙️ Dub Scene {idx + 1}", expanded=True):
                 st.markdown(f"**English:** {sc.get('narration_en', '')}")
@@ -830,7 +971,6 @@ with tab4:
                     st.audio(st.session_state.scene_audios[idx])
 
     elif "Upload My Recorded Voice" in voice_source:
-        st.info("Upload your pre-recorded voiceover per scene (or upload one full voiceover track for Scene 1).")
         for idx, sc in enumerate(st.session_state.scenes):
             up_aud = st.file_uploader(
                 f"Upload Voice Audio for Scene {idx + 1} ({sc.get('narration_en', '')[:45]}...)",
@@ -929,7 +1069,7 @@ with tab5:
             out_final = os.path.join("final_reels", f"Viral_Reel_{int(time.time())}.mp4")
             clips, handles = [], []
             try:
-                with st.spinner("Assembling video, your voice dubbing, Kannada & English subtitles, and music..."):
+                with st.spinner("Assembling video, voice dubbing, Kannada & English subtitles, and music..."):
                     for idx, vp in enumerate(valid_vids):
                         vc = VideoFileClip(vp)
                         handles.append(vc)
@@ -944,7 +1084,6 @@ with tab5:
                             vo_clip = vo_raw.volumex(st.session_state.voice_volume)
                             target_dur = max(target_dur, float(vo_clip.duration or 0.0) + 0.3)
 
-                        # Loop or trim video clip to match spoken audio duration cleanly
                         cur_d = max(0.2, float(vc.duration or 4.0))
                         if target_dur <= cur_d:
                             vc_fit = vc.subclip(0, target_dur)
