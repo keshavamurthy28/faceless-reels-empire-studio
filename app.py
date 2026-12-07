@@ -1,0 +1,1023 @@
+import asyncio
+import base64
+import copy
+import gc
+import json
+import math
+import os
+import textwrap
+import time
+import urllib.parse
+from io import BytesIO
+
+import edge_tts
+import numpy as np
+import requests
+import streamlit as st
+from google import genai
+from google.genai import types
+from huggingface_hub import InferenceClient
+from PIL import Image, ImageDraw, ImageEnhance, ImageFilter, ImageFont
+from moviepy.editor import (
+    AudioFileClip,
+    CompositeAudioClip,
+    VideoFileClip,
+    concatenate_audioclips,
+    concatenate_videoclips,
+)
+from moviepy.video.VideoClip import VideoClip as DynamicVideoClip
+
+st.set_page_config(
+    page_title="Faceless Reels & Shorts Empire Studio (Free)",
+    page_icon="🚀",
+    layout="wide",
+)
+
+st.markdown(
+    """
+    <style>
+      html, body, [class*="css"] { font-size: 15px; }
+      .stApp { background-color: #090d16; color: #f1f5f9; }
+      .hero-box {
+        background: linear-gradient(120deg, #111827 0%, #1e1b4b 55%, #31102f 100%);
+        border: 1px solid #334155;
+        border-radius: 14px;
+        padding: 16px 20px;
+        margin-bottom: 14px;
+      }
+      .hero-badge {
+        background: linear-gradient(90deg, #f43f5e, #f97316);
+        color: #ffffff;
+        font-weight: 800;
+        font-size: 11px;
+        padding: 4px 12px;
+        border-radius: 999px;
+        letter-spacing: 0.6px;
+      }
+      .stButton > button {
+        border-radius: 10px;
+        font-weight: 600;
+        min-height: 42px;
+      }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+# --- 10 VISUAL & ANIMATION STYLES (FROM YOUR ANIMATION REEL LINK) ---
+ANIMATION_STYLES_10 = {
+    "1. 3D Pixar / Disney Feature Animation": (
+        "3D Pixar and Disney feature film animation style, expressive stylized character, "
+        "warm volumetric rim lighting, rich subsurface textures, cinematic depth of field, 8k render, no text"
+    ),
+    "2. High-Budget Japanese Anime (Makoto Shinkai / Ufotable)": (
+        "High-budget theatrical Japanese anime art style, vibrant glowing atmosphere, crisp cel shading, "
+        "detailed painted background, dramatic lighting rays, expressive eyes, 8k anime key visual, no text"
+    ),
+    "3. Studio Ghibli Hand-Painted Watercolor": (
+        "Studio Ghibli hand-painted watercolor anime aesthetic, lush painterly clouds and scenery, "
+        "soft nostalgic daylight, warm organic brushwork, charming storybook atmosphere, no text"
+    ),
+    "4. Spider-Verse Halftone Comic Pop-Art": (
+        "Into the Spider-Verse stylized 3D comic animation, bold ink outlines, Ben-Day halftone dots, "
+        "chromatic aberration accents, high-contrast neon street lighting, dynamic camera angle, no text"
+    ),
+    "5. Dark Noir Graphic Novel / Sin City": (
+        "High-contrast dark noir graphic novel illustration, dramatic chiaroscuro shadows, moody rain-slicked "
+        "atmosphere, selective crimson and gold highlights, gritty ink linework, no text"
+    ),
+    "6. Claymation / Stop-Motion Studio (Aardman Style)": (
+        "Handcrafted stop-motion claymation studio miniature look, tactile fingerprint clay textures, "
+        "soft miniature set lighting, tilt-shift shallow focus, charming handmade aesthetic, no text"
+    ),
+    "7. Cyberpunk Neon 3D Sci-Fi": (
+        "Futuristic cyberpunk 3D CGI animation, glowing cyan and magenta neon reflections, wet dark asphalt, "
+        "holographic atmosphere, sleek sci-fi environment, Unreal Engine 5 raytracing, no text"
+    ),
+    "8. Epic 3D Unreal Engine 5 Mythological & Historical": (
+        "Epic Unreal Engine 5 hyper-detailed 3D cinematic render, golden divine rim light, atmospheric dust "
+        "particles, dramatic heroic framing, museum-grade textures, 8k cinema still, no text"
+    ),
+    "9. Clean 2D Vector Motion Graphics (Kurzgesagt / Explainer)": (
+        "Modern flat 2D vector motion graphics illustration like Kurzgesagt, bold geometric shapes, "
+        "vibrant gradient palettes, clean visual metaphors, crisp high-retention social media explainer art, no text"
+    ),
+    "10. Photorealistic 35mm Viral Documentary Cinema": (
+        "Photorealistic 35mm cinema film frame, dramatic moody studio lighting, anamorphic bokeh, "
+        "ultra-detailed realism, viral documentary storytelling aesthetic, 8k raw film, no text"
+    ),
+}
+
+FORMAT_PRESETS = {
+    "9:16 Vertical Reel / YouTube Short (720x1280)": (720, 1280),
+    "16:9 YouTube Long-Form Video (1280x720)": (1280, 720),
+    "4:5 Instagram Portrait Feed (1080x1350)": (1080, 1350),
+}
+
+TTS_VOICES = {
+    "English India (Male - Prabhat - Natural & Clear)": "en-IN-PrabhatNeural",
+    "English India (Female - Neerja - Engaging)": "en-IN-NeerjaNeural",
+    "English US (Male - Christopher - Deep Authority)": "en-US-ChristopherNeural",
+    "English US (Male - Guy - Energetic Creator)": "en-US-GuyNeural",
+    "English US (Female - Aria - Crisp Storyteller)": "en-US-AriaNeural",
+    "Kannada (Male - Gagan - Deep & Clear)": "kn-IN-GaganNeural",
+    "Kannada (Female - Sapna - Warm & Expressive)": "kn-IN-SapnaNeural",
+}
+
+MOTION_MODES = ["Auto Alternate", "Zoom In", "Zoom Out", "Pan Right", "Pan Left"]
+SUBTITLE_MODES = ["English Only", "Kannada Only", "Dual (English + Kannada)", "No Subtitles"]
+SUBTITLE_POSITIONS = ["Bottom (Reels Safe Zone)", "Center (Viral Hook Style)", "Top"]
+FPS = 24
+
+# --- ALL 10 GROWTH PROMPTS FROM YOUR SCREENSHOTS ---
+GROWTH_PROMPTS = {
+    "Prompt 1: Niche Score (RPM, Competition & 50-Pt Verdict)": """I want to start a faceless YouTube & Reels channel in the niche: [NICHE]. Before I invest any time or money, score how worth pursuing it really is.
+
+Rate it on 5 factors, 1 to 10, with a short reason for each:
+1. Monetization ceiling: CPM/RPM range, sponsor categories, affiliate potential.
+2. Audience size & search demand: is there enough steady volume for 2 to 3 videos a week?
+3. Competition: are the top channels beatable or locked in?
+4. Longevity: evergreen or trend dependent?
+5. Production difficulty for a solo faceless creator.
+
+Then give me a total out of 50, a one-line verdict on whether to enter, the single biggest risk of building here, and one underserved angle a new channel could realistically own within 6 months of consistent posting.""",
+
+    "Prompt 2: Competitor DNA Reverse-Engineer": """Analyze this YouTube / Instagram competitor channel or niche leader: [COMPETITOR] in the [NICHE] space.
+
+Reverse engineer exactly why it works so I can build a sharper competitor. Be specific, not surface level:
+- Content format: average video length, structure from open to close, pacing, and visual consistency.
+- Title & Hook formula: study their top performing videos and find the exact repeating pattern, emotional trigger, and words that keep showing up.
+- Thumbnail / Cover strategy: color palette, faces vs objects, text overlay style, dominant emotion, and visual brand consistency.
+- Finish by naming one clear content gap: a topic, angle, or format this audience wants but is not getting. That gap is my entry point. Deliver it all as a structured channel DNA report.""",
+
+    "Prompt 3: 10 High-CTR Viral Titles & Cover Brief": """Write 10 high-performing YouTube / Reels titles for this video concept: [TOPIC] in niche [NICHE].
+
+Engineer every title purely for click-through rate and scroll-stop power, using this exact mix:
+- 2+ curiosity gap titles that withhold one critical detail
+- 3+ number-based list titles
+- 2+ high-stakes titles where something big is lost or at risk
+- 1+ story title built around a specific person or event
+- 1+ contrast title that sets up an outcome the viewer would not expect
+
+Rules: every title must be fully deliverable, 6 to 12 words, and at least 3 must open with a number.
+Then pick the single strongest title, explain in one sentence why it wins on CTR, and describe the thumbnail/cover image that pairs with it in 2 to 3 sentences.""",
+
+    "Prompt 4: First 60-Second Retention Hook Builder": """Write the first 60 seconds of a voiceover script for a video titled: "[TOPIC]" in niche [NICHE].
+
+Engineer the hook to hold viewers through the first minute, where most drop-off happens. Follow this structure strictly:
+- 0 to 5s: open with the single most extreme or counterintuitive fact in the video. Zero greeting, no intro, no "hey guys".
+- 5 to 20s: escalate with a specific detail, number, or story beat that deepens investment and makes leaving feel like a loss.
+- 20 to 40s: tease the full payoff. Tell them exactly what they will discover by staying.
+- 40 to 60s: plant a second hook. Drop a contradiction or open question that resets curiosity and makes stopping feel uncomfortable.
+
+Write clean, direct voiceover narration where every sentence pulls into the next.""",
+
+    "Prompt 5: Complete 4-Phase Retention Script Ghostwriter": """Write a complete retention-engineered voiceover script for a video titled: "[TOPIC]" in niche [NICHE].
+
+Build it across 4 phases. Do not deviate, and do not pad any phase:
+- Phase 1, Hook (first 15-60 seconds): open with the most surprising fact, match the hook immediately, and make leaving feel costly.
+- Phase 2, Setup: establish the context, stakes, and why it matters to someone who knew nothing before watching.
+- Phase 3, Core: escalate in stages. Include at least one reframe or twist at the midpoint that changes how they understand everything so far. End each segment on a mini-hook into the next.
+- Phase 4, Payoff: resolve the central tension, then close on one unexpected fact or perspective shift that makes the video feel complete. No generic summary, no "like and subscribe" filler.""",
+
+    "Prompt 6: High-CTR Thumbnail & Reel Cover Design Brief": """Create a complete thumbnail & vertical Reel cover design brief for a video titled: "[TOPIC]" in niche [NICHE].
+
+Cover every element needed:
+- Background: recommended environment (solid color, blurred scene, graphic treatment, or image type) and why it earns the click.
+- Foreground: primary subject, placement, scale, and how it creates visual tension against the background.
+- Text overlay: exact words (4 words max), font weight, placement, and why that phrasing earns the click.
+- Emotion: single dominant emotion triggered at a glance (curiosity, shock, nostalgia, desire, fear, or disbelief) and how the visual achieves it.
+- Color palette: 2 to 3 colors with hex codes, labeled dominant or accent, with high feed contrast.
+- CTR risk: one common mistake that quietly kills click-through rate on this type of cover.
+- A/B variants: 2 alternative versions testing different click hypotheses.""",
+
+    "Prompt 7: 30-Day Strategic Upload Calendar": """Create a full 30-day upload calendar for a brand-new faceless channel in the niche: [NICHE]. Frequency: 3 to 5 videos per week (Reels/Shorts + weekly deep dive).
+
+For every video include:
+1. Upload day and week number
+2. Working title tuned for CTR or search
+3. Format (list, story, explainer, comparison, or case study)
+4. Main keyword/hashtag targeted
+5. Strategic purpose in Month 1
+
+Structure with intention: the first 4 videos establish channel authority and trust. From Week 2, alternate search-anchored evergreen videos with high-upside viral entertainment swings. Close by naming the single video with the highest breakout ceiling and why.""",
+
+    "Prompt 8: Complete Faceless Channel Brand Identity": """Define the complete brand identity for a new faceless channel in the niche: [NICHE].
+
+- Positioning: one sharp sentence on who the channel is for, what it reliably delivers, and what makes it meaningfully different from existing channels.
+- Tone of voice: 3 precise adjectives, plus 1 tone the channel must strictly avoid and why it would repel this audience.
+- Target viewer: age range, how they discover Shorts/Reels/YouTube, what else they watch, what gap they feel, and what makes them follow after one video.
+- Recurring series: propose one signature series that can run 50+ episodes without wearing thin. Give the 2-sentence premise, episode title formula, and why it compounds subscriber loyalty.""",
+
+    "Prompt 9: SEO Keyword & Viral Topic Miner": """Generate a full keyword and topic research report for a faceless channel in the niche: [NICHE] to shape the first 3 months of content. Keep every output concrete and ready to use:
+
+- Primary keywords: 5 high-volume keywords/topics with estimated search intent (informational, entertainment, comparison) and competition level.
+- Long-tail keywords: 10 lower-competition, high-intent phrases a brand-new channel can realistically rank for within 60-90 days.
+- Question hooks: 5 keywords phrased as full questions that work directly as Reel hooks or video titles with zero edits.
+- Trending subtopics: 3 rising subtopics in this niche that are growing fast and not yet saturated, with one line on why timing is ideal right now.""",
+
+    "Prompt 10: YouTube Partner Map (0 to 100K Roadmap)": """Build a detailed growth roadmap for a faceless channel in the niche: [NICHE]. Be specific about realistic milestones at each stage:
+
+- Phase 1 (0 to 1,000 subscribers & 4,000 watch hours / 10M Shorts views): realistic timeline for this niche, which formats build watch hours and followers fastest, and foundational habits that prepare for Phase 2.
+- Phase 2 (1,000 to 10,000 subscribers): optimal upload cadence and Shorts-to-long-form mix, how to study top competitors for ownable gaps, and exact analytics signals (retention %, swipe rate, CTR) showing readiness to scale.
+- Phase 3 (10,000 to 100,000 subscribers): full monetization & growth stack (AdSense, affiliate, digital products, sponsors), highest-ceiling formats, repeatable production system, and how to turn casual Reel viewers into loyal returning subscribers.""",
+}
+
+DEFAULT_SCENES = [
+    {
+        "narration_en": "Most people work 40 years for money, yet never spend 40 minutes learning how money actually multiplies.",
+        "narration_kn": "ಹೆಚ್ಚಿನ ಜನರು ಹಣಕ್ಕಾಗಿ 40 ವರ್ಷ ದುಡಿಯುತ್ತಾರೆ, ಆದರೆ ಹಣ ಹೇಗೆ ದ್ವಿಗುಣಗೊಳ್ಳುತ್ತದೆ ಎಂದು 40 ನಿಮಿಷವೂ ಕಲಿಯುವುದಿಲ್ಲ.",
+        "visual": "Dramatic glowing golden hourglass filled with shining coins on a dark obsidian desk, volumetric light rays, cinematic close-up",
+        "motion": "Zoom In",
+    },
+    {
+        "narration_en": "Here is the hidden rule wealthy investors use: never let cash sit idle when compounding works 24 hours a day.",
+        "narration_kn": "ಶ್ರೀಮಂತ ಹೂಡಿಕೆದಾರರು ಬಳಸುವ ರಹಸ್ಯ ನಿಯಮವಿದು: ಚಕ್ರಬಡ್ಡಿ ದಿನದ 24 ಗಂಟೆಯೂ ಕೆಲಸ ಮಾಡುವಾಗ ಹಣವನ್ನು ಸುಮ್ಮನೆ ಇಡಬೇಡಿ.",
+        "visual": "Futuristic glowing upward financial growth staircase made of light rising into a starry night sky, dramatic perspective",
+        "motion": "Pan Right",
+    },
+    {
+        "narration_en": "Start small, stay consistent for 365 days, and watch your second income overtake your primary paycheck.",
+        "narration_kn": "ಚಿಕ್ಕದಾಗಿ ಪ್ರಾರಂಭಿಸಿ, 365 ದಿನ ಸ್ಥಿರವಾಗಿರಿ, ನಿಮ್ಮ ಎರಡನೇ ಆದಾಯವು ನಿಮ್ಮ ಸಂಬಳವನ್ನೇ ಮೀರಿಸುವುದನ್ನು ನೋಡಿ.",
+        "visual": "Heroic silhouette standing on a mountain peak overlooking a glowing golden sunrise city horizon, inspiring cinematic wide shot",
+        "motion": "Zoom Out",
+    },
+]
+
+
+def _get_secret(name: str) -> str:
+    try:
+        if name in st.secrets:
+            return str(st.secrets[name] or "")
+    except Exception:
+        pass
+    return os.environ.get(name, "")
+
+
+# --- SESSION STATE ---
+for k, v in [
+    ("niche_input", "Personal Finance, AI Side Hustles & Wealth Psychology"),
+    ("topic_input", "3 Money Rules That Build a Second Income in 6 Months"),
+    ("competitor_input", "@razvanpb / Top Faceless Finance Channels"),
+    ("strategy_output", ""),
+    ("selected_style", list(ANIMATION_STYLES_10.keys())[0]),
+    ("format_preset", list(FORMAT_PRESETS.keys())[0]),
+    ("scenes", copy.deepcopy(DEFAULT_SCENES)),
+    ("scene_images", []),
+    ("scene_videos", []),
+    ("scene_audios", []),
+    ("bgm_path", ""),
+    ("bgm_volume", 0.16),
+    ("voice_volume", 1.0),
+    ("sub_mode", "Dual (English + Kannada)"),
+    ("sub_pos", "Bottom (Reels Safe Zone)"),
+    ("sub_scale", 0.92),
+    ("hook_banner_enabled", True),
+    ("hook_banner_text", "3 MONEY RULES NOBODY TEACHES"),
+    ("hook_highlight_words", "MONEY, NOBODY"),
+    ("widget_rev", 0),
+]:
+    if k not in st.session_state:
+        st.session_state[k] = v
+
+
+def run_async(coro):
+    try:
+        loop = asyncio.get_event_loop()
+        if loop.is_running():
+            nl = asyncio.new_event_loop()
+            try:
+                return nl.run_until_complete(coro)
+            finally:
+                nl.close()
+        return loop.run_until_complete(coro)
+    except RuntimeError:
+        return asyncio.run(coro)
+
+
+def call_gemini_text(api_key: str, prompt_text: str) -> str:
+    if not api_key or not api_key.strip():
+        raise ValueError("Please enter your free Gemini API Key in the left sidebar first.")
+    client = genai.Client(api_key=api_key.strip())
+    last_err = None
+    for model_name in ["gemini-2.5-flash", "gemini-2.0-flash"]:
+        for attempt in range(2):
+            try:
+                resp = client.models.generate_content(model=model_name, contents=prompt_text)
+                if resp and resp.text:
+                    return resp.text.strip()
+            except Exception as e:
+                last_err = e
+                time.sleep(1.2)
+    raise RuntimeError(f"Gemini request failed: {last_err}")
+
+
+def ensure_exact_size(pil_img: Image.Image, target_w: int, target_h: int) -> Image.Image:
+    resampling = getattr(Image, "Resampling", Image).LANCZOS
+    rgb = pil_img.convert("RGB")
+    if rgb.size == (target_w, target_h):
+        return rgb
+    scale = max(target_w / max(1, rgb.width), target_h / max(1, rgb.height))
+    nw = max(target_w, int(round(rgb.width * scale)))
+    nh = max(target_h, int(round(rgb.height * scale)))
+    resized = rgb.resize((nw, nh), resampling)
+    left = max(0, (nw - target_w) // 2)
+    top = max(0, (nh - target_h) // 2)
+    return resized.crop((left, top, left + target_w, top + target_h)).resize((target_w, target_h), resampling)
+
+
+def generate_styled_image(
+    prompt_text: str,
+    target_w: int,
+    target_h: int,
+    gemini_key: str = "",
+    hf_token: str = "",
+    cf_acc: str = "",
+    cf_tok: str = "",
+    seed: int = 101,
+):
+    clean_p = " ".join(prompt_text.split())[:1200]
+    errors = []
+
+    # 1. Gemini Image (Free Tier)
+    if gemini_key and gemini_key.strip():
+        try:
+            client = genai.Client(api_key=gemini_key.strip())
+            resp = client.models.generate_content(
+                model="gemini-2.5-flash-image",
+                contents=[clean_p],
+                config=types.GenerateContentConfig(response_modalities=["IMAGE"]),
+            )
+            for cand in getattr(resp, "candidates", None) or []:
+                for part in getattr(getattr(cand, "content", None), "parts", None) or []:
+                    inline = getattr(part, "inline_data", None)
+                    if inline and getattr(inline, "data", None):
+                        return ensure_exact_size(Image.open(BytesIO(inline.data)), target_w, target_h), "Gemini Image"
+        except Exception as e:
+            errors.append(f"Gemini: {e}")
+
+    # 2. Hugging Face Free Inference (FLUX.1-schnell)
+    if hf_token and hf_token.strip():
+        try:
+            client = InferenceClient(token=hf_token.strip())
+            w_hf = max(512, min(1024, (target_w // 8) * 8))
+            h_hf = max(512, min(1024, (target_h // 8) * 8))
+            im = client.text_to_image(prompt=clean_p, model="black-forest-labs/FLUX.1-schnell", width=w_hf, height=h_hf)
+            return ensure_exact_size(im, target_w, target_h), "Hugging Face FLUX.1"
+        except Exception as e:
+            errors.append(f"HF: {e}")
+
+    # 3. Cloudflare Workers AI Free Daily Tier
+    if cf_acc and cf_acc.strip() and cf_tok and cf_tok.strip():
+        try:
+            url = f"https://api.cloudflare.com/client/v4/accounts/{cf_acc.strip()}/ai/run/@cf/black-forest-labs/flux-1-schnell"
+            r = requests.post(
+                url,
+                headers={"Authorization": f"Bearer {cf_tok.strip()}", "Content-Type": "application/json"},
+                json={"prompt": clean_p},
+                timeout=70,
+            )
+            if r.ok and "image/" in r.headers.get("Content-Type", ""):
+                return ensure_exact_size(Image.open(BytesIO(r.content)), target_w, target_h), "Cloudflare FLUX.1"
+            b64 = r.json().get("result", {}).get("image")
+            if b64:
+                return ensure_exact_size(Image.open(BytesIO(base64.b64decode(b64))), target_w, target_h), "Cloudflare FLUX.1"
+        except Exception as e:
+            errors.append(f"Cloudflare: {e}")
+
+    # 4. Pollinations Zero-Key Free Fallback
+    w_p = max(512, min(1024, (target_w // 8) * 8))
+    h_p = max(512, min(1024, (target_h // 8) * 8))
+    enc = urllib.parse.quote(clean_p[:360], safe="")
+    for attempt in range(2):
+        try:
+            url = f"https://image.pollinations.ai/prompt/{enc}?width={w_p}&height={h_p}&seed={seed + attempt}&model=flux&nologo=true"
+            r = requests.get(url, headers={"User-Agent": "Mozilla/5.0"}, timeout=50)
+            if r.ok and "image/" in r.headers.get("Content-Type", ""):
+                return ensure_exact_size(Image.open(BytesIO(r.content)), target_w, target_h), "Pollinations FLUX (Free)"
+        except Exception as e:
+            errors.append(f"Pollinations: {e}")
+            time.sleep(1.2)
+
+    raise RuntimeError("All image generators failed: " + " | ".join(errors))
+
+
+def build_animated_scene_clip(img_path: str, out_mp4: str, target_w: int, target_h: int, duration: float, motion: str, idx: int):
+    resampling = getattr(Image, "Resampling", Image).LANCZOS
+    safe_dur = max(1.8, float(duration))
+    modes = ["Zoom In", "Pan Right", "Zoom Out", "Pan Left"]
+    active = modes[idx % len(modes)] if motion == "Auto Alternate" else motion
+
+    with Image.open(img_path) as im:
+        base_rgb = ensure_exact_size(im.convert("RGB"), target_w, target_h)
+        base_rgb = ImageEnhance.Contrast(base_rgb).enhance(1.06)
+        base_rgb = ImageEnhance.Color(base_rgb).enhance(1.08)
+
+    overscan = 1.26
+    cw, ch = int(round(target_w * overscan)), int(round(target_h * overscan))
+    canvas = base_rgb.resize((cw, ch), resampling)
+
+    def make_frame(t):
+        u = max(0.0, min(1.0, float(t) / safe_dur))
+        smooth_u = u * u * (3.0 - 2.0 * u)
+        if active == "Zoom In":
+            scale = 1.03 + 0.18 * smooth_u
+        elif active == "Zoom Out":
+            scale = 1.21 - 0.18 * smooth_u
+        else:
+            scale = 1.12
+
+        win_w = max(2, int(round(target_w / scale)))
+        win_h = max(2, int(round(target_h / scale)))
+        pan_max = 36.0
+        if active == "Pan Right":
+            dx = (smooth_u - 0.5) * 2.0 * pan_max
+            dy = 0.0
+        elif active == "Pan Left":
+            dx = (0.5 - smooth_u) * 2.0 * pan_max
+            dy = 0.0
+        else:
+            dx = math.sin(u * math.pi) * 10.0
+            dy = (smooth_u - 0.5) * 18.0
+
+        x0 = max(0, min(cw - win_w, int(round((cw - win_w) * 0.5 + dx))))
+        y0 = max(0, min(ch - win_h, int(round((ch - win_h) * 0.5 + dy))))
+        cropped = canvas.crop((x0, y0, x0 + win_w, y0 + win_h)).resize((target_w, target_h), resampling)
+        return np.asarray(cropped, dtype=np.uint8)
+
+    clip = DynamicVideoClip(make_frame, duration=safe_dur).set_duration(safe_dur)
+    try:
+        clip.write_videofile(
+            out_mp4,
+            fps=FPS,
+            codec="libx264",
+            audio=False,
+            ffmpeg_params=["-crf", "19", "-preset", "veryfast", "-pix_fmt", "yuv420p"],
+            logger=None,
+        )
+    finally:
+        clip.close()
+
+
+@st.cache_resource(show_spinner=False)
+def load_font(size: int, is_kannada: bool = False):
+    if is_kannada:
+        kn_path = "/tmp/NotoSansKannada-Bold.ttf"
+        if not os.path.exists(kn_path):
+            try:
+                r = requests.get(
+                    "https://github.com/google/fonts/raw/main/ofl/notosanskannada/static/NotoSansKannada-Bold.ttf",
+                    timeout=20,
+                )
+                if r.ok and len(r.content) > 30000:
+                    with open(kn_path, "wb") as f:
+                        f.write(r.content)
+            except Exception:
+                pass
+        if os.path.exists(kn_path):
+            return ImageFont.truetype(kn_path, int(size))
+
+    for p in (
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
+        "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
+        "arialbd.ttf",
+    ):
+        if os.path.exists(p):
+            return ImageFont.truetype(p, int(size))
+    return ImageFont.load_default()
+
+
+def burn_hook_and_subtitles(
+    frame_pil: Image.Image,
+    en_text: str,
+    kn_text: str,
+    sub_mode: str,
+    sub_pos: str,
+    sub_scale: float,
+    hook_enabled: bool,
+    hook_text: str,
+    hook_highlights: str,
+) -> Image.Image:
+    w, h = frame_pil.size
+    rgba = frame_pil.convert("RGBA")
+    draw = ImageDraw.Draw(rgba)
+
+    # Top Viral Hook Banner
+    if hook_enabled and hook_text.strip():
+        hi_words = {x.strip().lower() for x in hook_highlights.split(",") if x.strip()}
+        h_font = load_font(max(24, int(w * 0.044)), is_kannada=False)
+        y_top = max(32, int(h * 0.055))
+        for raw_ln in textwrap.wrap(hook_text.strip(), width=26)[:2]:
+            words = raw_ln.split()
+            sp_w = draw.textbbox((0, 0), " ", font=h_font)[2]
+            widths = [draw.textbbox((0, 0), wd, font=h_font)[2] for wd in words]
+            total_w = sum(widths) + max(0, len(words) - 1) * sp_w
+            x_cur = max(16, (w - total_w) // 2)
+            for wd, ww in zip(words, widths):
+                clean = wd.strip(".,!?:;\"'()").lower()
+                color = (255, 214, 10, 255) if clean in hi_words else (255, 255, 255, 255)
+                for ox, oy in [(-2, 2), (2, 2), (0, 3)]:
+                    draw.text((x_cur + ox, y_top + oy), wd, font=h_font, fill=(0, 0, 0, 240))
+                draw.text((x_cur, y_top), wd, font=h_font, fill=color)
+                x_cur += ww + sp_w
+            y_top += int(w * 0.056)
+
+    if sub_mode == "No Subtitles":
+        return rgba.convert("RGB")
+
+    blocks = []
+    base_fs = max(20, int(min(w, h) * 0.034 * sub_scale))
+    if sub_mode in ("English Only", "Dual (English + Kannada)") and en_text.strip():
+        f_en = load_font(base_fs, is_kannada=False)
+        chars_en = max(22, int((w * 0.84) / max(9, base_fs * 0.54)))
+        for ln in textwrap.wrap(en_text.strip(), width=chars_en)[:2]:
+            blocks.append((ln, f_en, (255, 255, 255, 255)))
+
+    if sub_mode in ("Kannada Only", "Dual (English + Kannada)") and kn_text.strip():
+        kn_fs = int(base_fs * 0.96)
+        f_kn = load_font(kn_fs, is_kannada=True)
+        chars_kn = max(18, int((w * 0.84) / max(9, kn_fs * 0.62)))
+        for ln in textwrap.wrap(kn_text.strip(), width=chars_kn)[:2]:
+            blocks.append((ln, f_kn, (255, 230, 102, 255)))
+
+    if not blocks:
+        return rgba.convert("RGB")
+
+    line_step = base_fs + 10
+    total_box_h = len(blocks) * line_step + 16
+    if "Top" in sub_pos:
+        cur_y = max(36, int(h * 0.14))
+    elif "Center" in sub_pos:
+        cur_y = (h - total_box_h) // 2
+    else:
+        cur_y = h - total_box_h - max(135, int(h * 0.15))
+
+    # Translucent dark pill backdrop for maximum mobile readability
+    pad_x = int(w * 0.06)
+    draw.rounded_rectangle(
+        [pad_x, cur_y - 8, w - pad_x, cur_y + total_box_h - 6],
+        radius=14,
+        fill=(10, 14, 24, 165),
+    )
+
+    for text_line, fnt, fill_rgba in blocks:
+        bbox = draw.textbbox((0, 0), text_line, font=fnt)
+        tx = max(20, (w - (bbox[2] - bbox[0])) // 2)
+        for ox, oy in [(-2, -2), (2, -2), (-2, 2), (2, 2)]:
+            draw.text((tx + ox, cur_y + oy), text_line, font=fnt, fill=(0, 0, 0, 240))
+        draw.text((tx, cur_y), text_line, font=fnt, fill=fill_rgba)
+        cur_y += line_step
+
+    return rgba.convert("RGB")
+
+
+# --- HEADER ---
+st.markdown(
+    """
+    <div class="hero-box">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <span class="hero-badge">FACELESS REELS & SHORTS EMPIRE STUDIO</span>
+        <span style="font-size:18px;font-weight:800;">10 Viral Growth Prompts • 10 Animation Styles • Mic Dubbing • English & Kannada</span>
+      </div>
+      <div style="color:#cbd5e1;font-size:13px;margin-top:6px;">
+        100% Free Cloud Workflow — Validate Niche → Generate Viral Script → Render 10 Animation Styles → Dub Your Voice or AI Voice → Export 9:16 MP4
+      </div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+# --- SIDEBAR ---
+with st.sidebar:
+    st.header("🔑 Free API Keys ($0 Tier)")
+    st.caption("Get a free key from Google AI Studio (no credit card needed).")
+    gemini_key = st.text_input("Gemini API Key (Prompts + Script + Image)", value=_get_secret("GEMINI_API_KEY"), type="password")
+    hf_token = st.text_input("Hugging Face Token (Optional FLUX Backup)", value=_get_secret("HF_TOKEN"), type="password")
+    cf_acc = st.text_input("Cloudflare Account ID (Optional)", value=_get_secret("CF_ACCOUNT_ID"), type="password")
+    cf_tok = st.text_input("Cloudflare API Token (Optional)", value=_get_secret("CF_API_TOKEN"), type="password")
+
+    st.divider()
+    st.header("🎨 Style & Video Format")
+    st.session_state.selected_style = st.selectbox(
+        "Animation / Visual Style (10 Styles)",
+        list(ANIMATION_STYLES_10.keys()),
+        index=list(ANIMATION_STYLES_10.keys()).index(st.session_state.selected_style),
+    )
+    st.session_state.format_preset = st.selectbox(
+        "Social Media Aspect Ratio",
+        list(FORMAT_PRESETS.keys()),
+        index=list(FORMAT_PRESETS.keys()).index(st.session_state.format_preset),
+    )
+    target_w, target_h = FORMAT_PRESETS[st.session_state.format_preset]
+    st.caption(f"Output Resolution: **{target_w} × {target_h}**")
+
+# --- 5 MAIN TABS ---
+tab1, tab2, tab3, tab4, tab5 = st.tabs([
+    "1️⃣ 10-Prompt Growth Lab",
+    "2️⃣ Bilingual Script & Scenes",
+    "3️⃣ 10-Style Visuals & Video",
+    "4️⃣ Mic Dubbing, Upload & AI Voice",
+    "5️⃣ Subtitles & Download MP4",
+])
+
+# ==============================================================================
+# TAB 1: ALL 10 VIRAL CHANNEL & MONETIZATION PROMPTS
+# ==============================================================================
+with tab1:
+    st.subheader("1. Faceless Channel & Second-Income Growth Engine (All 10 Prompts)")
+    c1, c2 = st.columns(2)
+    with c1:
+        st.session_state.niche_input = st.text_input("Your Channel Niche", value=st.session_state.niche_input)
+        st.session_state.topic_input = st.text_input("Target Reel / Video Concept", value=st.session_state.topic_input)
+    with c2:
+        st.session_state.competitor_input = st.text_input("Competitor Channel / Reference", value=st.session_state.competitor_input)
+        chosen_prompt_name = st.selectbox("Select Growth Prompt (1 to 10)", list(GROWTH_PROMPTS.keys()))
+
+    raw_template = GROWTH_PROMPTS[chosen_prompt_name]
+    filled_prompt = (
+        raw_template.replace("[NICHE]", st.session_state.niche_input)
+        .replace("[TOPIC]", st.session_state.topic_input)
+        .replace("[COMPETITOR]", st.session_state.competitor_input)
+    )
+    edited_prompt = st.text_area("Prompt Ready to Run (Auto-filled with your Niche & Topic):", value=filled_prompt, height=190)
+
+    if st.button("⚡ Run Selected Growth Prompt with Gemini", type="primary", use_container_width=True):
+        with st.spinner("Running growth strategy analysis..."):
+            try:
+                st.session_state.strategy_output = call_gemini_text(gemini_key, edited_prompt)
+            except Exception as exc:
+                st.error(str(exc))
+
+    if st.session_state.strategy_output:
+        st.markdown("### 📊 Strategy & Monetization Output")
+        st.markdown(st.session_state.strategy_output)
+        st.download_button(
+            "⬇️ Download Strategy Report (.txt)",
+            data=st.session_state.strategy_output,
+            file_name="faceless_channel_strategy.txt",
+            mime="text/plain",
+        )
+
+# ==============================================================================
+# TAB 2: VIRAL REEL SCRIPT GENERATOR (ENGLISH + KANNADA + VISUAL PROMPTS)
+# ==============================================================================
+with tab2:
+    st.subheader("2. High-Retention Reel / Short Script Builder (English + Kannada)")
+    num_scenes = st.slider("Number of Reel Scenes (3 to 8)", 3, 8, len(st.session_state.scenes))
+    extra_notes = st.text_area(
+        "Optional Angle, Hook Idea, or Facts to Include:",
+        placeholder="e.g., Focus on Indian middle-class salary traps, SIP compounding, and building a second digital income...",
+        height=75,
+    )
+
+    if st.button("✨ Generate Viral English + Kannada Reel Script", type="primary", use_container_width=True):
+        script_prompt = f"""
+Create a high-retention {num_scenes}-scene faceless Reel / YouTube Short script.
+Niche: {st.session_state.niche_input}
+Topic: {st.session_state.topic_input}
+Visual Style: {st.session_state.selected_style}
+Extra Notes: {extra_notes or "None"}
+
+Rules:
+- Scene 1 MUST be a pattern-interrupt 0-3 second scroll-stopping hook with zero greeting.
+- Keep each scene's English narration crisp (1-2 punchy sentences, ~4-6 seconds spoken).
+- Provide an accurate, natural, high-impact Kannada translation in Kannada script for every scene.
+- Provide a vivid visual scene description without text overlays.
+
+Return ONLY a valid JSON array of {num_scenes} objects with exact keys:
+"narration_en", "narration_kn", "visual", "motion"
+where "motion" is one of ["Zoom In", "Zoom Out", "Pan Right", "Pan Left"].
+"""
+        with st.spinner("Writing retention hook, Kannada script, and visual storyboard..."):
+            try:
+                raw = call_gemini_text(gemini_key, script_prompt)
+                if raw.startswith("```"):
+                    raw = "\n".join(ln for ln in raw.splitlines() if not ln.strip().startswith("```")).strip()
+                parsed = json.loads(raw)
+                if isinstance(parsed, list) and parsed:
+                    st.session_state.scenes = parsed[:num_scenes]
+                    st.session_state.widget_rev += 1
+                    st.success(f"Generated {len(st.session_state.scenes)} bilingual scenes!")
+                    st.rerun()
+            except Exception as exc:
+                st.error(f"Script generation error: {exc}")
+
+    rev = st.session_state.widget_rev
+    for idx, sc in enumerate(st.session_state.scenes):
+        with st.expander(f"🎬 Scene {idx + 1}", expanded=True):
+            c_en, c_kn = st.columns(2)
+            with c_en:
+                sc["narration_en"] = st.text_area(
+                    "English Voice / Subtitle Line",
+                    value=sc.get("narration_en", ""),
+                    height=85,
+                    key=f"en_{idx}_{rev}",
+                )
+            with c_kn:
+                sc["narration_kn"] = st.text_area(
+                    "Kannada Voice / Subtitle Line (ಕನ್ನಡ)",
+                    value=sc.get("narration_kn", ""),
+                    height=85,
+                    key=f"kn_{idx}_{rev}",
+                )
+            v_col, m_col = st.columns([3, 1])
+            with v_col:
+                sc["visual"] = st.text_input("Visual Scene Prompt", value=sc.get("visual", ""), key=f"vis_{idx}_{rev}")
+            with m_col:
+                cur_m = sc.get("motion", "Zoom In")
+                sc["motion"] = st.selectbox(
+                    "Camera Motion",
+                    MOTION_MODES,
+                    index=MOTION_MODES.index(cur_m) if cur_m in MOTION_MODES else 0,
+                    key=f"mot_{idx}_{rev}",
+                )
+
+# ==============================================================================
+# TAB 3: GENERATE 10-STYLE ARTWORK & ANIMATED VIDEO CLIPS
+# ==============================================================================
+with tab3:
+    st.subheader(f"3. Render Visuals in Style: {st.session_state.selected_style}")
+    clip_duration = st.slider("Base Visual Duration per Scene (seconds)", 3.0, 7.0, 4.5, 0.5)
+
+    if st.button("🎨 Generate All Scene Artworks & Animated Clips", type="primary", use_container_width=True):
+        os.makedirs("reels_keyframes", exist_ok=True)
+        os.makedirs("reels_clips", exist_ok=True)
+        style_suffix = ANIMATION_STYLES_10[st.session_state.selected_style]
+        imgs_out, vids_out = [], []
+        prog = st.progress(0.0)
+        status = st.empty()
+
+        for idx, sc in enumerate(st.session_state.scenes):
+            status.info(f"Rendering Scene {idx + 1}/{len(st.session_state.scenes)} in {st.session_state.selected_style}...")
+            full_prompt = f"{style_suffix}. Scene subject: {sc.get('visual', '')}"
+            img_file = os.path.join("reels_keyframes", f"kf_{idx}_{int(time.time())}.png")
+            vid_file = os.path.join("reels_clips", f"clip_{idx}_{int(time.time())}.mp4")
+
+            try:
+                pil_im, src_name = generate_styled_image(
+                    prompt_text=full_prompt,
+                    target_w=target_w,
+                    target_h=target_h,
+                    gemini_key=gemini_key,
+                    hf_token=hf_token,
+                    cf_acc=cf_acc,
+                    cf_tok=cf_tok,
+                    seed=500 + idx * 17,
+                )
+                pil_im.save(img_file)
+                build_animated_scene_clip(
+                    img_path=img_file,
+                    out_mp4=vid_file,
+                    target_w=target_w,
+                    target_h=target_h,
+                    duration=clip_duration,
+                    motion=sc.get("motion", "Zoom In"),
+                    idx=idx,
+                )
+                imgs_out.append(img_file)
+                vids_out.append(vid_file)
+                st.toast(f"Scene {idx + 1} rendered via {src_name}")
+            except Exception as exc:
+                st.error(f"Scene {idx + 1} failed: {exc}")
+            prog.progress((idx + 1) / len(st.session_state.scenes))
+
+        st.session_state.scene_images = imgs_out
+        st.session_state.scene_videos = vids_out
+        if vids_out:
+            status.success(f"All {len(vids_out)} animated clips ready!")
+
+    if st.session_state.scene_images:
+        cols = st.columns(min(4, len(st.session_state.scene_images)))
+        for idx, ip in enumerate(st.session_state.scene_images):
+            if os.path.exists(ip):
+                with cols[idx % len(cols)]:
+                    st.image(ip, caption=f"Scene {idx + 1}", use_container_width=True)
+
+# ==============================================================================
+# TAB 4: YOUR OWN VOICE (MIC RECORDING / UPLOAD) OR AI KANNADA/ENGLISH VOICE
+# ==============================================================================
+with tab4:
+    st.subheader("4. Voice Dubbing Studio — Record Your Own Voice, Upload Audio, or Use AI Voice")
+    os.makedirs("reels_audio", exist_ok=True)
+
+    voice_source = st.radio(
+        "Choose How You Want to Voice Your Reel:",
+        [
+            "🎙️ Record My Own Voice Live (Scene-by-Scene Mic Dubbing)",
+            "📁 Upload My Recorded Voice File(s) (MP3 / WAV / M4A)",
+            "🤖 AI Neural Voiceover (Kannada or English Free TTS)",
+        ],
+    )
+
+    # Ensure audio list matches scene count
+    while len(st.session_state.scene_audios) < len(st.session_state.scenes):
+        st.session_state.scene_audios.append("")
+
+    if "Record My Own Voice" in voice_source:
+        st.info("Read the English or Kannada line shown below each scene and click the microphone button to dub your real voice!")
+        for idx, sc in enumerate(st.session_state.scenes):
+            with st.expander(f"🎙️ Dub Scene {idx + 1}", expanded=True):
+                st.markdown(f"**English:** {sc.get('narration_en', '')}")
+                st.markdown(f"**ಕನ್ನಡ:** {sc.get('narration_kn', '')}")
+                rec_audio = st.audio_input(f"Record Voice for Scene {idx + 1}", key=f"mic_rec_{idx}")
+                if rec_audio is not None:
+                    out_wav = os.path.join("reels_audio", f"mic_scene_{idx}_{int(time.time())}.wav")
+                    with open(out_wav, "wb") as f:
+                        f.write(rec_audio.getbuffer())
+                    st.session_state.scene_audios[idx] = out_wav
+                    st.success(f"Saved your recorded dub for Scene {idx + 1}!")
+                if st.session_state.scene_audios[idx] and os.path.exists(st.session_state.scene_audios[idx]):
+                    st.audio(st.session_state.scene_audios[idx])
+
+    elif "Upload My Recorded Voice" in voice_source:
+        st.info("Upload your pre-recorded voiceover per scene (or upload one full voiceover track for Scene 1).")
+        for idx, sc in enumerate(st.session_state.scenes):
+            up_aud = st.file_uploader(
+                f"Upload Voice Audio for Scene {idx + 1} ({sc.get('narration_en', '')[:45]}...)",
+                type=["mp3", "wav", "m4a", "ogg"],
+                key=f"up_aud_{idx}",
+            )
+            if up_aud is not None:
+                ext = os.path.splitext(up_aud.name)[1] or ".mp3"
+                out_p = os.path.join("reels_audio", f"upload_scene_{idx}_{int(time.time())}{ext}")
+                with open(out_p, "wb") as f:
+                    f.write(up_aud.getbuffer())
+                st.session_state.scene_audios[idx] = out_p
+                st.success(f"Loaded audio for Scene {idx + 1}")
+            if st.session_state.scene_audios[idx] and os.path.exists(st.session_state.scene_audios[idx]):
+                st.audio(st.session_state.scene_audios[idx])
+
+    else:
+        ai_c1, ai_c2 = st.columns(2)
+        with ai_c1:
+            ai_lang_choice = st.selectbox("Spoken AI Language", ["English", "Kannada (ಕನ್ನಡ)"])
+        with ai_c2:
+            filtered_voices = [
+                k for k in TTS_VOICES.keys()
+                if ("Kannada" in k if "Kannada" in ai_lang_choice else "English" in k)
+            ]
+            selected_tts_label = st.selectbox("Select AI Voice", filtered_voices)
+
+        if st.button("🔊 Generate AI Voiceover for All Scenes", type="primary", use_container_width=True):
+            voice_id = TTS_VOICES[selected_tts_label]
+            new_auds = []
+            with st.spinner("Generating neural voiceover..."):
+                for idx, sc in enumerate(st.session_state.scenes):
+                    txt = sc.get("narration_kn", "") if "Kannada" in ai_lang_choice else sc.get("narration_en", "")
+                    if not txt.strip():
+                        txt = sc.get("narration_en", f"Scene {idx + 1}")
+                    mp3_out = os.path.join("reels_audio", f"tts_{idx}_{int(time.time())}.mp3")
+                    run_async(edge_tts.Communicate(txt, voice_id).save(mp3_out))
+                    new_auds.append(mp3_out)
+            st.session_state.scene_audios = new_auds
+            st.success("Generated AI voiceover tracks!")
+
+        for idx, ap in enumerate(st.session_state.scene_audios):
+            if ap and os.path.exists(ap):
+                st.caption(f"Scene {idx + 1} Voice Preview:")
+                st.audio(ap)
+
+    st.divider()
+    b1, b2 = st.columns(2)
+    with b1:
+        bgm_up = st.file_uploader("Optional Background Music (MP3 / WAV)", type=["mp3", "wav", "m4a"])
+        if bgm_up is not None:
+            bp = os.path.join("reels_audio", f"bgm_{int(time.time())}.mp3")
+            with open(bp, "wb") as f:
+                f.write(bgm_up.getbuffer())
+            st.session_state.bgm_path = bp
+            st.success("Background music loaded!")
+    with b2:
+        st.session_state.voice_volume = st.slider("Voice Volume", 0.5, 1.8, st.session_state.voice_volume, 0.05)
+        st.session_state.bgm_volume = st.slider("Background Music Volume", 0.0, 0.45, st.session_state.bgm_volume, 0.02)
+
+# ==============================================================================
+# TAB 5: BILINGUAL SUBTITLES & FINAL MP4 EXPORT
+# ==============================================================================
+with tab5:
+    st.subheader("5. Subtitles (Kannada / English / Dual) & Export Final MP4")
+    s1, s2, s3 = st.columns(3)
+    with s1:
+        st.session_state.sub_mode = st.selectbox(
+            "Subtitle Language Mode",
+            SUBTITLE_MODES,
+            index=SUBTITLE_MODES.index(st.session_state.sub_mode),
+        )
+    with s2:
+        st.session_state.sub_pos = st.selectbox(
+            "Subtitle Position",
+            SUBTITLE_POSITIONS,
+            index=SUBTITLE_POSITIONS.index(st.session_state.sub_pos),
+        )
+    with s3:
+        st.session_state.sub_scale = st.slider("Subtitle Font Size", 0.65, 1.35, st.session_state.sub_scale, 0.05)
+
+    h1, h2, h3 = st.columns([1.2, 2, 1.8])
+    with h1:
+        st.session_state.hook_banner_enabled = st.checkbox("Top Viral Hook Banner", value=st.session_state.hook_banner_enabled)
+    with h2:
+        st.session_state.hook_banner_text = st.text_input("Top Banner Text", value=st.session_state.hook_banner_text)
+    with h3:
+        st.session_state.hook_highlight_words = st.text_input("Yellow Highlight Words", value=st.session_state.hook_highlight_words)
+
+    if st.button("🚀 Render Final Reel / Short MP4", type="primary", use_container_width=True):
+        valid_vids = [p for p in st.session_state.scene_videos if os.path.exists(p)]
+        if not valid_vids:
+            st.error("Please generate your scene visuals in Tab 3 first.")
+        else:
+            os.makedirs("final_reels", exist_ok=True)
+            out_final = os.path.join("final_reels", f"Viral_Reel_{int(time.time())}.mp4")
+            clips, handles = [], []
+            try:
+                with st.spinner("Assembling video, your voice dubbing, Kannada & English subtitles, and music..."):
+                    for idx, vp in enumerate(valid_vids):
+                        vc = VideoFileClip(vp)
+                        handles.append(vc)
+                        sc = st.session_state.scenes[idx] if idx < len(st.session_state.scenes) else {}
+                        aud_p = st.session_state.scene_audios[idx] if idx < len(st.session_state.scene_audios) else ""
+
+                        vo_clip = None
+                        target_dur = float(vc.duration or 4.0)
+                        if aud_p and os.path.exists(aud_p):
+                            vo_raw = AudioFileClip(aud_p)
+                            handles.append(vo_raw)
+                            vo_clip = vo_raw.volumex(st.session_state.voice_volume)
+                            target_dur = max(target_dur, float(vo_clip.duration or 0.0) + 0.3)
+
+                        # Loop or trim video clip to match spoken audio duration cleanly
+                        cur_d = max(0.2, float(vc.duration or 4.0))
+                        if target_dur <= cur_d:
+                            vc_fit = vc.subclip(0, target_dur)
+                        else:
+                            reps = int(math.ceil(target_dur / cur_d))
+                            vc_fit = concatenate_videoclips([vc] * reps).subclip(0, target_dur)
+                        handles.append(vc_fit)
+
+                        en_txt = sc.get("narration_en", "")
+                        kn_txt = sc.get("narration_kn", "")
+
+                        def overlay_frame(gf, t, e_s=en_txt, k_s=kn_txt):
+                            pil = Image.fromarray(gf(t))
+                            out_pil = burn_hook_and_subtitles(
+                                frame_pil=pil,
+                                en_text=e_s,
+                                kn_text=k_s,
+                                sub_mode=st.session_state.sub_mode,
+                                sub_pos=st.session_state.sub_pos,
+                                sub_scale=st.session_state.sub_scale,
+                                hook_enabled=st.session_state.hook_banner_enabled,
+                                hook_text=st.session_state.hook_banner_text,
+                                hook_highlights=st.session_state.hook_highlight_words,
+                            )
+                            return np.asarray(out_pil, dtype=np.uint8)
+
+                        final_sc = vc_fit.fl(overlay_frame)
+                        if vo_clip is not None:
+                            final_sc = final_sc.set_audio(vo_clip)
+                        clips.append(final_sc)
+
+                    merged = concatenate_videoclips(clips, method="compose")
+                    handles.append(merged)
+
+                    if st.session_state.bgm_path and os.path.exists(st.session_state.bgm_path):
+                        bgm_raw = AudioFileClip(st.session_state.bgm_path)
+                        handles.append(bgm_raw)
+                        tot_d = float(merged.duration or 4.0)
+                        b_cur = max(0.2, float(bgm_raw.duration or 4.0))
+                        if tot_d <= b_cur:
+                            bgm_fit = bgm_raw.subclip(0, tot_d)
+                        else:
+                            b_reps = int(math.ceil(tot_d / b_cur))
+                            bgm_fit = concatenate_audioclips([bgm_raw] * b_reps).subclip(0, tot_d)
+                        bgm_fit = bgm_fit.volumex(st.session_state.bgm_volume)
+                        if merged.audio is not None:
+                            merged = merged.set_audio(CompositeAudioClip([merged.audio, bgm_fit]))
+                        else:
+                            merged = merged.set_audio(bgm_fit)
+
+                    merged.write_videofile(
+                        out_final,
+                        fps=FPS,
+                        codec="libx264",
+                        audio_codec="aac",
+                        ffmpeg_params=["-crf", "19", "-preset", "veryfast", "-pix_fmt", "yuv420p"],
+                        logger=None,
+                    )
+
+                st.success("Your Reel / Short is ready to download and upload!")
+                st.video(out_final)
+                with open(out_final, "rb") as f:
+                    st.download_button(
+                        "⬇️ Download Final Reel MP4",
+                        data=f.read(),
+                        file_name=os.path.basename(out_final),
+                        mime="video/mp4",
+                        use_container_width=True,
+                    )
+            finally:
+                for h in handles:
+                    try:
+                        h.close()
+                    except Exception:
+                        pass
+                gc.collect()
